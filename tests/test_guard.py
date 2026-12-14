@@ -1,4 +1,5 @@
 """自动模式：普通动作不弹框，交给 Claude 自带的安全检查；只有几类硬性的要本人点。"""
+import os
 
 import pytest
 
@@ -100,3 +101,25 @@ def test_cd_still_catches_workbench(s, tmp_path, cmd):
     other = tmp_path / "3V"
     other.mkdir(exist_ok=True)
     assert perms.why(s, B, {"command": cmd.format(other=other)}) == perms.SELF
+
+
+def test_sandbox_switch_and_extra_write(cfg):
+    from core import claude_home
+    cfg.extra["talk"] = {"sandbox_write": ["~/work-out", 3]}
+    sb = claude_home.sandbox(cfg)
+    assert sb["filesystem"]["allowWrite"][-1] == os.path.expanduser("~/work-out") and len(sb["filesystem"]["allowWrite"]) == 4
+    cfg.extra["talk"] = {"sandbox": False}
+    assert claude_home.sandbox(cfg) is None
+
+
+def test_deny_floor_reaches_old_rule_files(cfg):
+    """老用户的 permissions.json 是早先生成的：后加进底线的密钥位置（邮箱授权码、库的 wal）也要生效，文件里删了也补回来。"""
+    import json as json_
+    from core import perms
+    p = perms.path(cfg)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json_.dumps({"allow": [], "ask": [], "deny": ["Read(//x/**)"], "kinds": {}}), encoding="utf-8")
+    deny = perms.load(cfg)["deny"]
+    assert deny[0] == "Read(//x/**)" and set(perms.default_deny()) <= set(deny)
+    assert any(x.startswith("Read(") and x.endswith("/.config/me-mail/**)") for x in deny)
+    assert any(x.endswith("*.db-wal)") for x in deny)

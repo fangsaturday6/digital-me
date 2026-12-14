@@ -252,10 +252,15 @@ def test_system_points_to_memory_dir_and_used_line(cfg, con):
     drive(m, con)
     s = sc.opts[0].system_prompt
     assert str(cfg.memory_dir) in s and "mcp__me__" in s and "事情状态" not in s
-    assert "开权限用浏览器" not in s                       # 记忆不再拼进系统提示当「照着办」，框架自动带索引
+    assert "前端代码在某仓库" not in s                    # 一般记忆不拼进系统提示当「照着办」，框架自动带索引
+    assert "开权限用浏览器 {x}" in s                       # 「我的要求」是指令的一部分（ALWAYS-ON 6.2），全文进 CLAUDE.md
     st = json.loads(sc.opts[0].settings)
     assert st["autoMemoryEnabled"] is True and st["autoMemoryDirectory"] == str(cfg.memory_dir)
     assert any(".config/me" in x for x in st["permissions"]["deny"])   # deny 规则也交给框架再拦一遍
+    sb = sc.opts[0].sandbox                                            # Bash 开沙箱：拼路径、换 python 也读不到密钥
+    assert sb["enabled"] and sb["allowUnsandboxedCommands"] is False and sb["autoAllowBashIfSandboxed"] is False
+    assert any(x.endswith("/.cache") for x in sb["filesystem"]["allowWrite"])
+    assert any(".config/me-mail" in x for x in st["permissions"]["deny"])
     e = talk.to_json(con, cfg, tid)["events"][1]
     assert e["text"] == "办好了" and e["mem"] == [{"name": a.name, "text": "开权限用浏览器 {x}"}]
 
@@ -494,6 +499,47 @@ def test_reply_for_two_waiting_tasks_goes_to_both_and_not_mine_returns(cfg, con)
     con.execute("update events set status='failed' where part='task:b'")
     assert inbox.not_mine(con, "a", "k1")["ok"] and con.execute("select processed from messages").fetchone()[0] == 0
     assert not inbox.not_mine(con, "a", "zz")["ok"]
+
+
+def test_not_mine_waits_for_every_task_and_done_ones_dont_block(cfg, con):
+    """a 退回、a 跑完（done）、b 再退回：两件都不要，消息要回到分拣，不能因为 a 的事件是 done 就永远卡住。"""
+    item(con, "a")
+    item(con, "b")
+    now = int(time.time())
+    inbox.add_await(con, "a", "钱明远", now=now)
+    inbox.add_await(con, "b", "钱明远", now=now)
+    add_msg(con, conv="p:internal_direct:钱明远", sender="钱明远", content="另一件事", t=now + 10, key="k1")
+    inbox.route_replies(con, now + 20)
+    assert inbox.not_mine(con, "a", "k1")["ok"]
+    con.execute("update events set status='done' where part='task:a'")
+    assert con.execute("select processed from messages").fetchone()[0] == 1
+    assert inbox.not_mine(con, "b", "k1")["ok"]
+    assert con.execute("select processed from messages").fetchone()[0] == 0
+
+
+def test_not_mine_keeps_when_other_task_took_it(cfg, con):
+    item(con, "a")
+    item(con, "b")
+    now = int(time.time())
+    inbox.add_await(con, "a", "钱明远", now=now)
+    inbox.add_await(con, "b", "钱明远", now=now)
+    add_msg(con, conv="p:internal_direct:钱明远", sender="钱明远", content="同意", t=now + 10, key="k1")
+    inbox.route_replies(con, now + 20)
+    con.execute("update events set status='done' where part='task:a'")   # a 收下了（跑完没退）
+    assert inbox.not_mine(con, "b", "k1")["ok"]
+    assert con.execute("select processed from messages").fetchone()[0] == 1
+
+
+def test_not_mine_after_sort_attach_resorts_once(cfg, con):
+    """分拣看过、attach 转给 a，a 说不是：按原键入队会被去重吞掉，要另写一个再看一次的事件。"""
+    item(con, "a")
+    add_msg(con, conv="p:internal_direct:钱明远", sender="钱明远", content="另一件事", t=int(time.time()), key="k1")
+    con.execute("update messages set processed=1")
+    inbox.put(con, "msg:k1", "new:p:internal_direct:钱明远", "msg", msg="k1")
+    con.execute("update events set status='done'")
+    inbox.put(con, "reply:k1:a", "task:a", "reply", msg="k1")
+    assert inbox.not_mine(con, "a", "k1")["ok"]
+    assert con.execute("select part, status from events where key='msg:k1:again'").fetchone()[:] == ("new:p:internal_direct:钱明远", "pending")
 
 
 def test_await_ignores_closed_old_and_other_group(cfg, con):

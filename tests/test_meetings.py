@@ -159,6 +159,21 @@ def test_list_msgs_todo(cfg, con, mdir):
     assert not meetings.set_me(con, cfg, MID, "没这人")["ok"] and not meetings.find(con, cfg, "none")["ok"]
 
 
+def test_find_again_really_requeues(cfg, con, mdir):
+    """第一遍分拣完（事件 done）后，标说话人 / 重新找待办要真的再分拣一次，不能被事件去重吞掉。"""
+    from core import sort
+    from core.connectors.meetings import Meetings
+    put(mdir)
+    pull(cfg, con)
+    conns = {"meetings": Meetings(cfg)}
+    assert sort.enqueue(con, cfg, conns, NOW) > 0
+    con.execute("update events set status='done'")
+    assert sort.enqueue(con, cfg, conns, NOW) == 0                     # 没变就不再分拣
+    assert meetings.set_me(con, cfg, MID, "说话人2")["ok"]
+    assert sort.enqueue(con, cfg, conns, NOW) > 0
+    assert con.execute("select count(*) from events where status='pending'").fetchone()[0] > 0
+
+
 def test_talk_gets_passage_and_full_text(cfg, con, mdir, tmp_path):
     put(mdir)
     pull(cfg, con)

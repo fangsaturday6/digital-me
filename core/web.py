@@ -43,10 +43,6 @@ class App:
             if k not in self.conns:
                 self.conns[k] = connectors.REGISTRY[k](self.cfg)
 
-    def start_pull(self):
-        """账号核对过了，开始定时拉取。"""
-        return humans.start(self.cfg, ("pull",))
-
     def cards_and_errors(self):
         return cards_mod.load_for(self.cfg)   # 个人技能 + 团队技能；每次都重读，本人改了技能文件马上生效
 
@@ -534,10 +530,7 @@ def make_handler(app):
             if p == "/api/rules/restore":
                 return rules.restore(app.cfg, body.get("id"))
             if p == "/api/account":
-                r = account.save(app.cfg, body)
-                if r["ok"] and not app.start_pull():
-                    return {"ok": False, "error": "核对过了，但后台拉取没起来，在人员列表里点启动"}
-                return r
+                return account.save(app.cfg, body)   # serve 里的拉取线程每轮现查账号，核对过下一轮就开始拉
             if p == "/api/account/test":
                 return account.test_send(app.cfg, app.conns["wecom"]) if "wecom" in app.conns else {"ok": False, "error": "没接企微"}
             if p == "/api/account/confirm":

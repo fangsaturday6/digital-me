@@ -744,7 +744,7 @@ class Manager:
             tools=["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Skill",
                    "Task", "ToolSearch"],
             mcp_servers=servers, strict_mcp_config=True, setting_sources=[],
-            settings=json.dumps(claude_home.settings(cfg)), permission_mode="auto",
+            settings=json.dumps(claude_home.settings(cfg)), permission_mode="auto", sandbox=claude_home.sandbox(cfg),
             max_budget_usd=float(w.get("max_budget_usd", 5)), plugins=[{"type": "local", "path": str(skill_plugin(gate))}],
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook], timeout=self.ask_wait + 120)]}, resume=t["session"] or None,
             env=short if chrome else env, extra_args={"chrome" if chrome else "no-chrome": None, "permission-prompts": "none"},

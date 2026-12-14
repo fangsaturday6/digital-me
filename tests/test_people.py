@@ -130,7 +130,13 @@ def test_humans_lifecycle(tmp_path, monkeypatch):
     monkeypatch.setattr("core.mail_settings.path", lambda c: tmp_path / "mail.json")
     onboard.init(tmp_path, "host", "主人")
     started, stopped = [], []
-    up = lambda c, cmds=humans.CMDS: started.append((c.user, cmds)) or True    # noqa: E731
+    monkeypatch.setattr(humans, "AGENTS", tmp_path / "agents")
+    monkeypatch.setattr(humans.Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    ok = type("R", (), {"returncode": 0})()
+
+    def up(c, cmds=humans.CMDS):      # 真拷 plist（开通时生成的那几份），只把 launchctl 换掉
+        started.append((c.user, cmds))
+        return humans.start(c, cmds, run=lambda args: ok)
     down = lambda c: stopped.append(c.user)    # noqa: E731
     assert humans.create("", "E100", tmp_path, up)["field"] == "name" and humans.create("李四", "../x", tmp_path, up)["field"] == "employee_no"
     r = humans.create("李四", "E100", tmp_path, up)
@@ -143,7 +149,8 @@ def test_humans_lifecycle(tmp_path, monkeypatch):
     assert not humans.delete("e100", tmp_path, tmp_path / "t", down)["ok"] and not humans.disable("host", tmp_path, down)["ok"]
     assert humans.disable("e100", tmp_path, down)["ok"] and not account.default_path("e100").exists()
     assert humans.list_json(tmp_path, state=lambda c: None)[1]["disabled"]
-    assert humans.enable("e100", tmp_path, up)["ok"] and started[-1] == ("e100", ("serve",))
+    assert humans.enable("e100", tmp_path, up)["ok"] and started[-1] == ("e100", ("serve",))   # 账号齐了也只起 serve
+    assert sorted(x.name for x in (tmp_path / "agents").iterdir()) == ["com.e100.me.serve.plist"]
     humans.disable("e100", tmp_path, down)
     assert humans.delete("e100", tmp_path, tmp_path / "t", down)["ok"] and humans.get("e100", tmp_path) is None
 

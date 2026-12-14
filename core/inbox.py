@@ -199,14 +199,27 @@ def _mail_threads(con, now):
 
 
 def not_mine(con, item_id, msg_key):
-    """智能体看了说这条不是回这件事的：退回去，下一轮照常分拣（别的事也在等它时不退）。"""
+    """智能体看了说这条不是回这件事的：退回去，下一轮照常分拣。
+    同一条同时交给了几件事时，等每件都退回（或处理失败）了才退；有一件收下了（跑完没退）就算它的。"""
     if not con.execute("select 1 from events where key=? and part=?", (f"reply:{msg_key}:{item_id}", part_of(item_id))).fetchone():
         return {"ok": False, "error": "这条消息不是转给这件事的"}
-    others = con.execute("select 1 from events where key like ? and part!=? and status!='failed'",
-                         (f"reply:{msg_key}:%", part_of(item_id))).fetchone()
-    if not others:
-        con.execute("update messages set processed=0 where key=?", (msg_key,))
+    con.execute("insert into meta(k,v) values(?,?) on conflict(k) do nothing", (f"not-mine:{msg_key}:{item_id}", "1"))
+    for e in con.execute("select key, status from events where key like ? and part!=?",
+                         (f"reply:{msg_key}:%", part_of(item_id))).fetchall():
+        other = e["key"][len(f"reply:{msg_key}:"):]
+        if e["status"] != "failed" and not con.execute("select 1 from meta where k=?", (f"not-mine:{msg_key}:{other}",)).fetchone():
+            return {"ok": True}      # 别的事还在等它，或者已经收下了
+    _resort(con, msg_key)
     return {"ok": True}
+
+
+def _resort(con, msg_key):
+    """退回分拣。分拣看过、是它转过来的（msg: 事件已经有了），按原键再写会被去重吞掉：另写一个「再看一次」的事件，只这一次。"""
+    m = con.execute("select conv from messages where key=?", (msg_key,)).fetchone()
+    if m and con.execute("select 1 from events where key=?", (f"msg:{msg_key}",)).fetchone():
+        put(con, f"msg:{msg_key}:again", f"new:{m['conv']}", "msg", msg=msg_key)
+        return
+    con.execute("update messages set processed=0 where key=?", (msg_key,))
 
 
 # ---------- 技能设成「让它自己做」：能办的事自己开办 ----------

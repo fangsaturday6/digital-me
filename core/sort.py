@@ -75,7 +75,8 @@ SYSTEM = """你是{me}的助理，替{me}看新来的消息，决定这些消息
 
 你能做的（都是工具，在 mcp__me__ 下，先用 ToolSearch 加载）：
 - new_task：这是一件{me}要去办的新事，建一件。写清标题、要做什么，以及这件事里的人和各自的角色（谁提的、谁批的、谁转的话、谁在等结果……照实际写）。
-  start 表示建好就马上开办（办事的智能体接手；办的时候要{me}点头的步骤照样会停下来问）。资料里写着{me}对每类活放没放权，开不开办你自己看。
+  start 表示建好就马上开办（办事的智能体接手；办的时候要{me}点头的步骤照样会停下来问）。只有{me}放了权的技能才真的开办（资料里每个技能写着），
+  其余的程序只建不开，等{me}点「去办」。
 - attach：这些消息属于已有的某件事（补充、催促、改口、审批人回话、说办好了……），交给那件事。那件事在办的，会把消息转给办它的智能体，由它接着判断；
   还没开办的，并进去，必要时改写标题和要做的事；已经关掉的会重新打开。挂着「还没批」的事，审批人（或转述审批结果的人）明确说同意了，
   ask 填空串撤掉；放没放权照 new_task 的 start 一样看，能办就 start。
@@ -273,11 +274,16 @@ def handlers(sorter, x, db, msg=None, person=None):
         return max(ts) if ts else x.rows[-1]["msg_time"]
 
     def start(tid, note):
-        """替本人点「去办」；返回接在工具结果后面的话。还挂着要本人拍板的（比如还没批）不开。"""
+        """替本人点「去办」；返回接在工具结果后面的话。还挂着要本人拍板的（比如还没批）不开。
+        本人没放权的活（权限规则里没有 Start(技能)，或者对不上任何技能）不开：这道闸由程序把，不靠模型照资料自觉——
+        分拣读的是外面发来的话，被人一句话诱导开办，办理会话就以本人的名义动起来了。"""
         why = settings.go_block(cfg)
         con = db()
         try:
-            ask = (store.get_item(con, tid)["ask"] or "").strip()
+            it = store.get_item(con, tid)
+            card, ask = it["card"] or "", (it["ask"] or "").strip()
+            if not why and not (card and perms.started(cfg, card)):
+                why = f"{cfg.me}没对{'「' + card + '」这类活' if card else '这类活'}放权，建好了等{cfg.me}点「去办」"
             if not why and ask:
                 why = f"还挂着「{_clip(ask, 30)}」，要先撤掉（ask 填空）"
             if why:

@@ -354,3 +354,15 @@ def test_edit_rejects_bad(cfg):
     assert memory.edit(cfg, "nope", {"text": "x"}, T)["error"] == "找不到这条记忆"
     assert memory.edit(cfg, "../x", {"text": "x"}, T)["ok"] is False
     assert memory.edit(cfg, "nope", {"text": 3}, T)["ok"] is False
+
+
+def test_feedback_reaches_instructions_not_index(cfg):
+    """「我的要求」不进记忆目录，所以必须全文进 CLAUDE.md（分拣关了框架记忆，只看得到这里）。"""
+    from core import claude_home
+    memory.add_fact(cfg, "给王总的邮件一律抄送我", "页面", "2026-12-01", why="要留底", type_="feedback")
+    memory.add_fact(cfg, "ERP 在 erp.x.cn", "页面", "2026-12-01")
+    idx = memory.index_block(cfg, memory.load_all(cfg))
+    assert "抄送" not in idx and "ERP" in idx
+    text = claude_home.render(cfg)
+    assert "给王总的邮件一律抄送我（为什么：要留底）" in text and "ERP" not in text
+    assert "给王总的邮件一律抄送我" in claude_home.instructions(cfg)

@@ -454,7 +454,8 @@ def default_deny():
     from . import config
     root = os.path.realpath(config.ROOT)
     out = []
-    for p in (f"{h}/.config/me/**", f"{h}/.ssh/**", f"{h}/.aws/**", f"{h}/.gnupg/**", f"{root}/users/*/data/*.db"):
+    for p in (f"{h}/.config/me/**", f"{h}/.config/me-mail/**", f"{h}/.ssh/**", f"{h}/.aws/**", f"{h}/.gnupg/**",
+              f"{root}/users/*/data/*.db", f"{root}/users/*/data/*.db-wal", f"{root}/users/*/data/*.db-shm"):
         out += [f"Read(/{p})", f"Edit(/{p})"]
     return out
 
@@ -481,6 +482,7 @@ def load(cfg):
                 for k in ("allow", "ask", "deny"):
                     d[k] = [x for x in d.get(k) or [] if isinstance(x, str)]
                 d["kinds"] = d.get("kinds") if isinstance(d.get("kinds"), dict) else {}
+                d["deny"] += [x for x in default_deny() if x not in d["deny"]]   # 底线不靠文件：后加的密钥位置老用户也生效，删不掉
                 return d
         except FileNotFoundError:
             pass

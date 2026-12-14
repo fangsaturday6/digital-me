@@ -76,6 +76,9 @@ def find(con, cfg, mid):
     if not settings.load(cfg)["todos"]:
         return {"ok": False, "error": settings.TODOS_OFF}
     n = con.execute("update messages set processed=0 where conv=? and source='meetings'", (f"m:{mid}",)).rowcount
+    # 上一遍的分拣事件（long:m:<编号>:<时间>）还在表里，按同样的键再写会被去重吞掉：看完了的清掉，正在看的留着
+    pre = f"long:m:{mid}:"
+    con.execute("delete from events where substr(key, 1, ?)=? and status in ('done','failed')", (len(pre), pre))
     store.long_reset(con, f"m:{mid}")
     con.commit()
     return {"ok": True} if n else {"ok": False, "error": "找不到这场会"}

@@ -15,7 +15,7 @@ from . import config as config_mod
 
 NO_RE = re.compile(r"[A-Za-z0-9]{3,20}")
 AGENTS = Path.home() / "Library" / "LaunchAgents"
-CMDS = ("serve", "pull")
+CMDS = ("serve",)   # 拉取、日报都在 serve 里（常驻化第 6 阶段），pull/report 两个旧任务只在 stop 里顺手清掉
 
 
 def _run(args):
@@ -102,7 +102,7 @@ def create(name, employee_no, root=None, starter=start):
         return {**r, "field": "name"}
     cfg = config_mod.load(user, root=root)
     settings.update(cfg, employee_no=no, auto="shadow")
-    if not starter(cfg, ("serve",)):      # 拉取等账号核对过再开
+    if not starter(cfg):      # 拉取由 serve 自己等账号核对过再开
         return {"ok": False, "id": user, "port": r["port"], "error": "建好了，但后台没起来，在列表里点启动"}
     return {"ok": True, "id": user, "port": r["port"]}
 
@@ -139,8 +139,7 @@ def enable(user, root=None, starter=start):
     if cfg.guest and settings.load(cfg)["disabled"]:
         settings.update(cfg, disabled=False, auto="shadow", auto_why="")
         cfg = config_mod.load(user, root=root)
-    cmds = CMDS if settings.ready(cfg) else ("serve",)
-    return {"ok": True, "port": cfg.port} if starter(cfg, cmds) else {"ok": False, "error": "后台没起来"}
+    return {"ok": True, "port": cfg.port} if starter(cfg) else {"ok": False, "error": "后台没起来"}
 
 
 def delete(user, root=None, trash=None, stopper=stop):
