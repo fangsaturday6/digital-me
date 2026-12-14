@@ -16,4 +16,4 @@ users/example/memory/
 users/example/claude/
 wecom-inbox/
 .claude/
-docs/img/
+docs/img/anthropic-*

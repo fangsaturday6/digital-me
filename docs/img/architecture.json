@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "me 架构",
+    "locale": "zh-CN",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "工作台网页",
+      "sublabel": "去办 · 批准 · 插话",
+      "pos": [
+        40,
+        480
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "sources",
+      "type": "external",
+      "label": "消息来源",
+      "sublabel": "企微 · 邮件 · 会议",
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "timers",
+      "type": "backend",
+      "label": "定时器",
+      "sublabel": "跟进 · 催回复",
+      "pos": [
+        270,
+        120
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "inbox",
+      "type": "messagebus",
+      "label": "事件收件箱",
+      "sublabel": "按事情分区",
+      "pos": [
+        270,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "perms",
+      "type": "security",
+      "label": "权限闸门",
+      "sublabel": "allow · ask · deny",
+      "pos": [
+        500,
+        120
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "不确定就等你批"
+    },
+    {
+      "id": "run",
+      "type": "backend",
+      "label": "一次 run",
+      "sublabel": "Claude Agent SDK 会话",
+      "pos": [
+        500,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "memory",
+      "type": "database",
+      "label": "记忆",
+      "sublabel": "CLAUDE.md · 进度 · 索引",
+      "pos": [
+        500,
+        480
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "dream",
+      "type": "backend",
+      "label": "每夜整理",
+      "sublabel": "纠错 · 合并 · 留版本",
+      "pos": [
+        740,
+        480
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "outbox",
+      "type": "messagebus",
+      "label": "发件箱",
+      "sublabel": "重发 · 提醒节奏",
+      "pos": [
+        740,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "you",
+      "type": "external",
+      "label": "你",
+      "sublabel": "通知 · 日报",
+      "pos": [
+        980,
+        200
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "people",
+      "type": "external",
+      "label": "同事 / 客户",
+      "sublabel": "企微 · 邮件",
+      "pos": [
+        980,
+        400
+      ],
+      "size": [
+        130,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "本机常驻服务 serve",
+      "wraps": [
+        "timers",
+        "inbox",
+        "perms",
+        "run",
+        "memory",
+        "dream",
+        "outbox"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "pull",
+      "from": "sources",
+      "to": "inbox",
+      "label": "新消息",
+      "variant": "emphasis"
+    },
+    {
+      "id": "click",
+      "from": "web",
+      "to": "inbox",
+      "label": "操作",
+      "fromSide": "right",
+      "toSide": "bottom"
+    },
+    {
+      "id": "due",
+      "from": "timers",
+      "to": "inbox",
+      "label": "到点",
+      "labelDy": 24
+    },
+    {
+      "id": "dispatch",
+      "from": "inbox",
+      "to": "run",
+      "label": "唤醒",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gate",
+      "from": "run",
+      "to": "perms",
+      "label": "每次调工具",
+      "variant": "security"
+    },
+    {
+      "id": "recall",
+      "from": "run",
+      "to": "memory",
+      "label": "读 / 写",
+      "labelDy": 24
+    },
+    {
+      "id": "tidy",
+      "from": "dream",
+      "to": "memory",
+      "label": "整理"
+    },
+    {
+      "id": "finish",
+      "from": "run",
+      "to": "outbox",
+      "label": "要说的话",
+      "variant": "emphasis"
+    },
+    {
+      "id": "notify",
+      "from": "outbox",
+      "to": "you",
+      "label": "批准 / 出错"
+    },
+    {
+      "id": "send",
+      "from": "outbox",
+      "to": "people",
+      "label": "发消息"
+    }
+  ]
+}

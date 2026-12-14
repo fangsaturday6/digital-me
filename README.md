@@ -6,6 +6,8 @@ me 替你盯着企业微信、邮件和会议：看出哪些是要你回的话�
 它常驻在你自己的电脑上，底层是 [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview)，
 架构照 Anthropic 的《Building always-on agents》和《The components of agent memory》两篇文章搭。
 
+![me 架构](docs/img/architecture.svg)
+
 ## 它能做什么
 
 - **分拣**：新消息进来，模型判断是要回的话、要办的事、还是只是知道一下；同一件事在不同会话里的说法并成一件。
