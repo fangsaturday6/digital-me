@@ -1,0 +1,1989 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>me · 工作台</title>
+<style>
+:root{--bg:#F5F6F8;--surface:#FFFFFF;--line:#E7E9EE;--text:#111827;--muted:#4B5563;--faint:#6B7280;--soft:#F7F8FA;
+--hover:#F3F4F6;--sel:#EAF0FE;--chat-bg:#F7F8FA;--bubble-in:#FFFFFF;
+--accent:#1D4ED8;--on-accent:#FFFFFF;--chip:#EFF6FF;--chip-text:#1D4ED8;--gray-chip:#F3F4F6;--gray-chip-text:#374151;
+--warn-bg:#FFF7ED;--warn:#9A3412;--warn-line:#FED7AA;--hot:#EA580C;--bad-bg:#FEF2F2;--bad:#B91C1C;--bad-line:#FECACA;--red:#DC2626;
+--ok:#16A34A;--ok-bg:#F0FDF4;--ok-text:#166534;--rule-bg:#F5F3FF;--rule:#5B21B6;--shadow:0 20px 50px rgba(0,0,0,.22);
+--pop:0 8px 28px rgba(17,24,39,.14);--av-l:90%;--av-s:55%;--av-tl:30%;--av-ts:45%}
+@media (prefers-color-scheme: dark){:root{--bg:#0F1115;--surface:#171A21;--line:#262B35;--text:#E5E7EB;--muted:#B6BCC8;
+--faint:#9CA3AF;--soft:#1F232C;--hover:#1E222B;--sel:#1B2540;--chat-bg:#12151B;--bubble-in:#222731;
+--accent:#3B82F6;--on-accent:#FFFFFF;--chip:#172554;--chip-text:#BFDBFE;--gray-chip:#262B35;
+--gray-chip-text:#D1D5DB;--warn-bg:#2A1D10;--warn:#FDBA74;--warn-line:#7C2D12;--hot:#FB923C;--bad-bg:#2A1416;--bad:#FCA5A5;
+--bad-line:#7F1D1D;--red:#F87171;--ok:#22C55E;--ok-bg:#10241A;--ok-text:#86EFAC;--rule-bg:#24193F;--rule:#C4B5FD;
+--shadow:0 20px 50px rgba(0,0,0,.6);--pop:0 8px 28px rgba(0,0,0,.5);--av-l:26%;--av-s:28%;--av-tl:84%;--av-ts:60%}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body.nogo #talk-send,body.nogo [data-act="go"],body.nogo #detail-bar,body.nogo #open-grants{display:none !important}
+body{margin:0;background:var(--bg);color:var(--text);font:14.5px/1.55 Inter,"PingFang SC","Noto Sans SC",system-ui,sans-serif;
+  display:flex;height:100dvh;overflow:hidden}
+button{font:inherit;cursor:pointer}
+[hidden]{display:none !important}
+.btn{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:14px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:hover{background:var(--hover)}
+.btn.primary{border:0;background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 18px}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{border:0;background:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--hover)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.icon{width:36px;padding:0}
+.meta{color:var(--faint);font-size:13px}
+.empty{color:var(--faint);margin:8px 0}
+
+/* ---------- 左侧导航 ---------- */
+#nav{flex:none;width:196px;display:flex;flex-direction:column;padding:18px 12px 14px;gap:2px;border-right:1px solid var(--line);background:var(--bg)}
+.who{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;padding:6px 8px;margin-bottom:10px;border-radius:10px;min-width:0;color:var(--text);font-weight:600}
+.who:hover{background:var(--hover)}.who:focus-visible{outline:2px solid var(--accent)}
+.who .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who .av{width:30px;height:30px;font-size:13px}
+.human{display:flex;align-items:center;gap:12px;padding:8px;border-radius:10px}.human[data-cur="true"]{background:var(--sel)}
+.human .av{width:36px;height:36px;font-size:15px}
+.human .pick{all:unset;cursor:pointer;flex:1;min-width:0;display:flex;align-items:center;gap:12px}.human .pick:focus-visible{outline:2px solid var(--accent);border-radius:8px}
+.human .grow,.menu-row .grow{flex:1;min-width:0}
+.autotag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--gray-chip);color:var(--gray-chip-text);white-space:nowrap}
+.autotag.on{background:var(--ok-bg);color:var(--ok-text)}.autotag.shadow{background:var(--rule-bg);color:var(--rule)}.autotag.bad{background:var(--bad-bg);color:var(--bad)}
+.menu-row{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 10px;border-radius:10px}.menu-row:hover{background:var(--hover)}.menu-row:focus-visible{outline:2px solid var(--accent)}
+#rules-text{width:100%;min-height:46vh;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--soft);color:var(--text);font:inherit}
+.cap-row{display:flex;align-items:center;gap:10px;padding:10px 0}.cap-row .grow{flex:1}.cap-row input{width:auto;flex:none;margin:0}
+.auto-row{padding:10px 0;border-bottom:1px solid var(--line)}.auto-row:last-child{border:0}
+.tabs{display:flex;flex-direction:column;gap:2px}
+.tab,.tools .btn{width:100%;height:38px;border:0;border-radius:10px;background:transparent;color:var(--muted);padding:0 10px;font-size:14.5px;display:flex;align-items:center;justify-content:flex-start;gap:10px}
+.tab:hover,.tools .btn:hover{background:var(--hover);color:var(--text)}
+.tab svg{flex:none}
+.tab[aria-selected="true"]{background:var(--sel);color:var(--accent);font-weight:600}
+.tab .n{margin-left:auto}
+.n{min-width:20px;height:20px;padding:0 6px;border-radius:999px;font-size:12px;font-weight:600;background:var(--line);color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.n:empty{display:none}
+.n.hot{background:var(--hot);color:#fff}
+.tools{margin-top:auto;display:flex;flex-direction:column;gap:0}
+.tools .btn{height:34px;font-size:13.5px}
+.sync{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:12.5px;padding:8px 10px 0}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.sync.bad{color:var(--bad)}.sync.bad .dot{background:var(--red)}
+#nav>.meta{padding:4px 10px;font-size:12px}
+#more-menu{display:none}
+.alert:empty{display:none}
+.alert div{margin:12px 20px 0;background:var(--bad-bg);color:var(--bad);border-radius:12px;padding:10px 14px;font-size:14px}
+.hint{flex:none;margin:12px 20px 0;padding:10px 14px;border-radius:12px;background:var(--rule-bg);color:var(--rule);font-size:14px}
+
+/* ---------- 主体 ---------- */
+main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--surface)}
+.view{flex:1;min-height:0}
+
+/* 回话：两栏 */
+#view-replies{display:flex}
+.chat{flex:1;min-width:0;display:grid;grid-template-columns:320px minmax(0,1fr);overflow:hidden}
+#conv-pane,#meet-pane{border-right:1px solid var(--line);overflow:auto;min-height:0}
+#conv-list,#meet-list{display:flex;flex-direction:column;padding:6px}
+.conv{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:10px}
+.conv:hover{background:var(--hover)}
+.conv[aria-selected="true"]{background:var(--sel)}
+.conv:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.av{flex:none;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;
+  background:hsl(var(--h) var(--av-s) var(--av-l));color:hsl(var(--h) var(--av-ts) var(--av-tl))}
+.av.sm{width:36px;height:36px;font-size:15px}
+.conv-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.conv-top,.conv-sub{display:flex;align-items:center;gap:6px;min-width:0}
+.conv-name{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv-where{color:var(--faint);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.conv-time{margin-left:auto;flex:none;color:var(--faint);font-size:12px}
+.conv-prev{flex:1;min-width:0;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{flex:none;width:9px;height:9px;border-radius:50%;padding:0}
+.badge.ask{background:var(--hot);padding:0;border-radius:50%}.badge.bad{background:var(--red)}
+.cnt{flex:none;font-size:11px;color:var(--faint);background:var(--gray-chip);border-radius:999px;padding:0 6px}
+.list-empty{padding:28px 16px;text-align:center;color:var(--faint)}
+
+#thread,#meet-thread{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--chat-bg)}
+.thread-head{flex:none;display:flex;align-items:center;gap:12px;padding:10px 18px;min-height:60px;background:var(--surface);border-bottom:1px solid var(--line)}
+.thread-head .grow{flex:1;min-width:0}
+.thread-name{font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#thread-back,#meet-back{display:none}
+#meet-msgs .msg{cursor:pointer}#meet-msgs .msg.picked .bubble{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#meet-msgs .msg{content-visibility:auto;contain-intrinsic-size:auto 60px}
+.chip-select{height:30px;max-width:200px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font:inherit;font-size:13px;
+  padding:0 28px 0 12px;appearance:none;-webkit-appearance:none;cursor:pointer;text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239CA3AF' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center}
+.chip-select.unsorted{border-style:dashed}
+.msgs{flex:1;min-height:0;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:6px}
+.tdiv{align-self:center;color:var(--faint);font-size:12px;margin:10px 0 4px}
+.msg{display:flex;flex-direction:column;align-items:flex-start;max-width:78%}
+.msg.me{align-self:flex-end;align-items:flex-end}
+.msg .from{font-size:12px;color:var(--faint);margin:0 4px 2px}
+.bubble{background:var(--bubble-in);border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:8px 12px;white-space:pre-wrap;word-break:break-word;font-size:14.5px}
+.msg.me .bubble{background:var(--accent);border-color:transparent;color:var(--on-accent);border-radius:14px 4px 14px 14px}
+.msg.unsure .bubble{background:var(--bad-bg);color:var(--bad);border:1px dashed var(--bad-line)}
+.pic img{display:block;max-width:220px;max-height:220px;border-radius:10px;border:1px solid var(--line)}
+.compose{flex:none;background:var(--surface);border-top:1px solid var(--line);padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px}
+.compose textarea{width:100%;min-height:76px;max-height:40vh;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--text);font:inherit;font-size:14.5px}
+.compose textarea:focus{outline:none;border-color:var(--accent);background:var(--surface)}
+.compose-acts{display:flex;justify-content:flex-end;gap:8px}
+.compose.badstate{background:var(--bad-bg);border-top-color:var(--bad-line)}
+
+/* 事情 */
+#view-todos,#view-meetings{display:flex}
+.desk{flex:1;min-width:0;display:grid;grid-template-columns:320px minmax(0,1fr);overflow:hidden}
+#pending{border-right:1px solid var(--line);overflow:auto;min-height:0}
+#pending-box,#reply-box{position:sticky;top:0;z-index:1;background:var(--surface);border-bottom:1px solid var(--line);margin:0;padding:6px 20px 0}
+#pending-list{padding:8px}
+.group{margin-bottom:6px}
+.group-head{display:flex;align-items:center;gap:8px;padding:10px 10px 4px;font-size:12.5px;color:var(--faint)}
+.av.xs{width:20px;height:20px;font-size:11px}
+.todo{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:9px 12px;border-radius:10px}
+.todo:hover{background:var(--hover)}
+.todo[aria-selected="true"]{background:var(--sel)}
+.todo:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.todo-top{display:flex;align-items:center;gap:8px;min-width:0}
+.todo-name{font-weight:600;font-size:14.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.todo-sub{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st{flex:none;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;color:var(--accent)}
+.st::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.st.hot{color:var(--hot)}.st.bad{color:var(--red)}.st.ok{color:var(--ok)}
+.st.live::before{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.st.live::before{animation:none}}
+#detail{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--chat-bg)}
+.detail-head{flex:none;background:var(--surface);border-bottom:1px solid var(--line);padding:16px 20px 0;display:flex;flex-direction:column;gap:10px}
+.detail-top{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.detail-top .grow{min-width:220px}
+.detail-title{font-size:18px;font-weight:700;margin:0;line-height:1.35}
+.detail-bar{display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap}
+.detail-bar .btn{height:32px;font-size:13px;padding:0 10px;margin-bottom:6px}
+.detail-bar .chip-select{margin:0 0 7px auto}
+.seg{display:flex;gap:18px;margin-right:14px}
+.seg button{all:unset;box-sizing:border-box;cursor:pointer;padding:8px 2px 10px;color:var(--muted);font-size:14px;border-bottom:2px solid transparent;display:flex;gap:6px;align-items:center}
+.seg button[aria-selected="true"]{color:var(--text);font-weight:600;border-color:var(--accent)}
+.seg button:focus-visible{outline:2px solid var(--accent)}
+.pane{flex:1;min-height:0;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:6px}
+.parts{list-style:none;margin:0 0 8px;padding:4px 14px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.parts li{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.parts li:first-child{border-top:0}
+.msg.hit .bubble{border-color:var(--hot);box-shadow:inset 3px 0 0 var(--hot)}
+.ev{max-width:760px;font-size:14.5px}
+.ev.user{align-self:flex-end;background:var(--accent);color:var(--on-accent);border-radius:14px 4px 14px 14px;padding:8px 12px;white-space:pre-wrap;margin:8px 0}
+.ev.say{padding:4px 0;overflow-wrap:anywhere}
+.ev.say p{margin:0 0 8px}.ev.say ul,.ev.say ol{margin:0 0 8px;padding-left:22px}.ev.say h4{margin:8px 0 4px;font-size:15px}
+.ev pre,.askbox pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0;font:12.5px/1.5 ui-monospace,Menlo,monospace;max-height:260px;overflow:auto}
+.ev code{font:12.5px ui-monospace,Menlo,monospace;background:var(--gray-chip);border-radius:5px;padding:1px 5px}
+.ev pre code{background:none;padding:0}
+.ev.tool summary{font-size:13px;color:var(--faint);overflow-wrap:anywhere}
+.ev.steps>summary{font-size:13px;color:var(--faint);padding:2px 0}
+.steps-in{display:flex;flex-direction:column;gap:4px;margin:4px 0 6px 5px;padding-left:14px;border-left:2px solid var(--line);color:var(--muted)}
+.steps-in .ev.say{font-size:13px;padding:0}.steps-in .ev.say p{margin:0}
+.filelink{all:unset;cursor:pointer;background:var(--ok-bg);color:var(--ok-text);border-radius:6px;padding:0 6px;overflow-wrap:anywhere;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.filelink:hover{text-decoration:underline}.filelink:focus-visible{outline:2px solid var(--accent)}
+.ev .tbl{overflow-x:auto;margin:0 0 8px}.ev table{border-collapse:collapse;font-size:13.5px}.ev th,.ev td{border:1px solid var(--line);padding:5px 10px;text-align:left;vertical-align:top}.ev th{background:var(--soft)}
+.ev.note{align-self:center;color:var(--faint);font-size:12.5px}
+.askbox{border:1px solid var(--warn-line);background:var(--warn-bg);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;max-width:760px;margin:8px 0}
+.askbox.past{border-color:var(--line);background:transparent;padding:6px 12px;flex-direction:row;gap:8px;align-items:center;color:var(--faint);font-size:13px}
+.askbox.sent{flex-direction:column;align-items:stretch;gap:0}
+.askbox b{color:var(--warn)}
+.askbox input{height:36px}
+.grant{display:flex;align-items:center;gap:12px;padding:6px 0}.grant span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ask-acts{display:flex;gap:8px}.ask-acts input{flex:1;min-width:0}
+.talkbar{flex:none;display:flex;gap:8px;padding:12px 20px 14px;background:var(--surface);border-top:1px solid var(--line)}
+.talkbar textarea{flex:1;min-width:0;height:40px;min-height:40px;max-height:30vh}
+.talkbar .btn{height:40px}
+.blank{flex:1;display:flex;align-items:center;justify-content:center;color:var(--faint)}
+.page{overflow:auto;background:var(--bg)}
+.sheet{max-width:860px;margin:0 auto;padding:24px 24px 56px;display:flex;flex-direction:column;gap:16px}
+.sheet-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.sheet-head h1{font-size:20px;margin:0}
+.sheet .stack{display:flex;flex-direction:column;gap:12px}
+.remember{display:flex;gap:8px;flex:1;min-width:220px;margin-left:auto;max-width:460px}
+.remember input{flex:1;min-width:0;height:36px;padding:0 12px}
+.srcbtn{all:unset;cursor:pointer;color:var(--accent);font-size:13px}
+.srcbtn:hover{text-decoration:underline}.srcbtn:focus-visible{outline:2px solid var(--accent)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.card.warn{border-color:var(--warn-line)}.card.bad{border-color:var(--bad-line)}
+.task{flex-direction:row;gap:14px;align-items:flex-start}
+.task-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.src{flex:none;width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;background:var(--gray-chip);color:var(--gray-chip-text)}
+.src.wecom{background:var(--chip);color:var(--chip-text)}
+.src.buyer,.src.meetings{background:var(--ok-bg);color:var(--ok-text)}
+.src.prop{background:var(--rule-bg);color:var(--rule)}
+.head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.who{font-weight:600;font-size:15px}
+.kind{margin-left:auto;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 10px;align-self:center}
+.kind.unsorted{border-style:dashed}
+.quote{margin:0;color:var(--muted);white-space:pre-wrap;font-size:14px}
+.box{background:var(--soft);border-radius:10px;padding:10px 12px;white-space:pre-wrap;font-size:14px}
+.ask{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:8px 12px;font-size:14px}
+.ask.bad{background:var(--bad-bg);color:var(--bad)}
+.acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--chip);color:var(--chip-text)}
+.tag.gray{background:var(--gray-chip);color:var(--gray-chip-text)}.tag.ok{background:var(--ok-bg);color:var(--ok-text)}
+.tag.rule{background:var(--rule-bg);color:var(--rule)}.tag.bad{background:var(--bad-bg);color:var(--bad)}
+h2{margin:0;font-size:15px}
+h2 small{color:var(--faint);font-weight:500;font-size:13px;margin-left:4px}
+.row{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.grow{flex:1;min-width:0}
+.check{color:var(--ok);flex:none;margin-top:3px}
+
+/* ---------- 弹框 ---------- */
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.steps li{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.steps li>label{display:flex;align-items:center;gap:8px}
+.steps input[type=checkbox]{width:auto;padding:0;margin:0}
+.steps li.off{opacity:.5}
+.steps .tool{font-size:12px;color:var(--faint)}
+.calls{list-style:none;margin:0;padding:0;font-size:13px;display:flex;flex-direction:column;gap:6px}
+.calls .deny{color:var(--bad)}
+.calls .meta{word-break:break-all}
+.phase{font-size:13px;font-weight:600;margin:10px 0 6px}
+dialog{border:0;border-radius:16px;padding:0;width:min(620px,calc(100vw - 32px));background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(17,24,39,.45)}
+.dlg-head{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dlg-head h2{font-size:17px}
+.dlg-body{padding:16px 20px;display:flex;flex-direction:column;gap:14px;max-height:68vh;overflow:auto}
+.dlg-foot{padding:12px 20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.dlg-foot.end{justify-content:flex-end}
+.dlg-foot .left{margin-right:auto}
+.log{list-style:none;margin:0;padding:12px;background:var(--chat-bg);border-radius:12px;display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
+.log li{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.log li.mine{align-items:flex-end}
+.log .bubble{max-width:85%}
+.log li.mine .bubble{background:var(--accent);color:var(--on-accent);border-color:transparent;border-radius:14px 4px 14px 14px}
+.log img{max-width:220px;max-height:220px;border-radius:10px;display:block}
+.switch-row{display:flex;align-items:center;gap:8px;cursor:pointer}.switch-row input{width:auto}.stack-gap{display:flex;flex-direction:column;gap:14px;margin-top:10px}
+input[aria-invalid=true]{border-color:var(--bad)}
+.field{display:flex;flex-direction:column;gap:6px}
+label{font-size:13px;font-weight:600;color:var(--muted)}
+textarea,input,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+textarea:focus,input:focus,select:focus{outline:none;border-color:var(--accent)}
+textarea,input{width:100%}textarea{resize:vertical}select{height:38px;padding:0 10px}
+.reasons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.reasons button{height:50px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text)}
+.reasons button:hover{background:var(--hover)}
+.reasons button[aria-pressed="true"]{border:2px solid var(--accent);background:var(--chip);color:var(--chip-text);font-weight:600}
+.cardrow{border-bottom:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:6px}
+.cardrow .line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--gray-chip);color:var(--gray-chip-text)}
+.pill.on{background:var(--ok-bg);color:var(--ok-text)}
+details summary{cursor:pointer;color:var(--muted);font-size:14px}
+details pre{white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:12px;margin:8px 0 0;font:inherit;font-size:14px}
+.mems{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--faint);margin:6px 0}
+.memchip{all:unset;cursor:pointer;max-width:100%;box-sizing:border-box;padding:2px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memchip:hover{color:var(--accent)}.memchip:focus-visible{outline:2px solid var(--accent)}
+.note{font-size:13.5px;color:var(--muted);display:flex;gap:8px;padding:2px 0}.note span{flex:none;color:var(--faint)}
+.memgroup{display:flex;flex-direction:column;gap:4px}
+.memgroup h3{margin:0 0 4px;font-size:13px;color:var(--faint)}
+.memrow{border-bottom:1px solid var(--line);padding:8px 0;display:flex;gap:10px;align-items:flex-start}
+.memrow details{flex:1;min-width:0}
+.memrow summary{color:var(--text);font-size:14.5px}
+#dlg-report-text{white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:12px;margin:0;font:inherit;font-size:14px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+#toast.show{opacity:1}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width:1080px) and (min-width:721px){#nav{width:150px}.desk,.chat{grid-template-columns:260px minmax(0,1fr)}}
+@media (max-width:720px){
+  body{flex-direction:column-reverse}
+  #nav{width:auto;flex-direction:row;align-items:center;padding:6px 8px;border-right:0;border-top:1px solid var(--line);position:relative}
+  .who{margin:0;padding:4px}#who-name,.who>svg{display:none}#nav>.meta{display:none}
+  .tabs{flex:1;flex-direction:row}
+  .tab{flex:1;flex-direction:column;height:48px;gap:2px;padding:4px 0;font-size:11px;justify-content:center;position:relative;min-width:0}
+  .tab .n{position:absolute;top:0;left:calc(50% + 6px);margin:0;min-width:16px;height:16px;font-size:10px;padding:0 4px}
+  #more-menu{display:inline-flex}
+  .tools{display:none;position:absolute;right:8px;bottom:calc(100% + 6px);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:var(--pop);min-width:160px;z-index:20}
+  .tools.open{display:flex}
+  .alert div,.hint{margin:10px 16px 0}
+  .chat,.desk{grid-template-columns:minmax(0,1fr)}
+  #conv-pane,#meet-pane,#pending{border-right:0}
+  #thread,#meet-thread,#detail{display:none}
+  .chat.open #meet-pane,.chat.open #conv-pane,.desk.open #pending{display:none}
+  .chat.open #meet-thread,.chat.open #thread,.desk.open #detail{display:flex}
+  #thread-back,#meet-back,#detail-back{display:inline-flex !important}
+  .thread-head{padding:8px 12px;gap:10px}
+  #meet-head{flex-wrap:wrap}#meet-head .grow{flex:1 1 calc(100% - 60px)}#meet-me{flex:1;min-width:0;max-width:none}
+  .msgs,.pane{padding:12px 16px}
+  .msg{max-width:86%}
+  .detail-head{padding:12px 16px 0}.talkbar{padding:10px 16px}
+  .memrow{flex-wrap:wrap;align-items:center}.memrow details{flex-basis:100%}.memrow>.srcbtn,.memrow>.meta{flex:1;min-width:0}
+  .sheet{padding:16px 16px 40px}.remember{margin-left:0;max-width:none;flex-basis:100%}
+  .acts .btn{flex:1 1 auto}
+  .kind{margin-left:0}
+}
+#detail-back{display:none}
+@media (max-width:480px){.src{display:none}}
+</style>
+</head>
+<body>
+<aside id="nav">
+  <button id="open-humans" class="who" type="button" aria-haspopup="dialog"><span id="who-av"></span><span id="who-name" class="grow">me</span><span id="who-bad" class="badge bad" hidden></span>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></svg></button>
+  <nav class="tabs" role="tablist" aria-label="视图" aria-orientation="vertical">
+    <button id="tab-todos" class="tab" role="tab" type="button" data-tab="todos" aria-controls="view-todos"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>事情<span id="tab-todos-n" class="n"></span></button>
+    <button id="tab-replies" class="tab" role="tab" type="button" data-tab="replies" aria-controls="view-replies"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg>回话<span id="tab-replies-n" class="n"></span></button>
+    <button id="tab-meetings" class="tab" role="tab" type="button" data-tab="meetings" aria-controls="view-meetings" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>会议<span id="tab-meetings-n" class="n"></span></button>
+    <button id="tab-memory" class="tab" role="tab" type="button" data-tab="memory" aria-controls="view-memory"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>记忆<span id="tab-memory-n" class="n"></span></button>
+    <button id="tab-cards" class="tab" role="tab" type="button" data-tab="cards" aria-controls="view-cards"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h6M7 14h10"/></svg>技能<span id="tab-cards-n" class="n"></span></button>
+  </nav>
+  <div id="tools" class="tools">
+    <button id="sync-now" class="btn" type="button">立即拉取</button>
+    <button id="sync-toggle" class="btn" type="button">暂停</button>
+    <button id="open-report" class="btn" type="button">日报</button>
+    <button id="open-history" class="btn" type="button">已处理</button>
+    <button id="open-grants" class="btn" type="button">授权</button>
+    <button id="open-settings" class="btn" type="button">设置</button>
+    <div id="sync-state" class="sync"><span class="dot" aria-hidden="true"></span><span id="sync-text">还没拉取</span></div>
+  </div>
+  <span id="buyer-down" class="meta" hidden>采购数字人没开</span>
+  <button id="more-menu" class="btn ghost icon" type="button" aria-label="更多" aria-expanded="false" aria-controls="tools">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+</aside>
+<main>
+  <div id="alert" class="alert" role="alert"></div>
+  <div id="setup-hint" class="hint" hidden><button id="setup-open" class="btn" type="button">接账号</button></div>
+  <div id="profile-draft-hint" class="hint" hidden>档案草稿已生成，确认后把 profile.draft.md 改名为 profile.md</div>
+  <section id="view-replies" class="view" role="tabpanel" aria-labelledby="tab-replies">
+    <div id="chat" class="chat">
+      <aside id="conv-pane"><div id="reply-box" class="seg" role="tablist" aria-label="看哪些话"><button id="reply-box-open" type="button" role="tab" data-rbox="open" aria-selected="true">待回</button><button id="reply-box-done" type="button" role="tab" data-rbox="done" aria-selected="false">已回</button></div><div id="conv-list" role="listbox" aria-label="会话"></div></aside>
+      <section id="thread" aria-live="off">
+        <div id="thread-head" class="thread-head"></div>
+        <div id="thread-msgs" class="msgs"></div>
+        <div id="thread-compose"></div>
+      </section>
+    </div>
+  </section>
+  <section id="view-todos" class="view" role="tabpanel" aria-labelledby="tab-todos" hidden>
+    <div id="desk" class="desk">
+      <aside id="pending" aria-label="事情"><div id="pending-box" class="seg" role="tablist" aria-label="看哪些事"><button id="box-open" type="button" role="tab" data-box="open" aria-selected="true">在办</button><button id="box-done" type="button" role="tab" data-box="done" aria-selected="false">办完</button></div><div id="pending-list" role="listbox" aria-label="事情"></div><div id="waiting-list" class="group" aria-label="等别人"></div></aside>
+      <section id="detail">
+        <div id="detail-blank" class="blank" hidden>没有要办的事</div>
+        <div id="detail-head" class="detail-head"></div>
+        <div id="detail-context" class="pane" hidden></div>
+        <div id="detail-talk" class="pane" hidden></div>
+        <div id="detail-bar" class="talkbar" hidden>
+          <textarea id="talk-text" rows="1" aria-label="跟它说一句"></textarea>
+          <button id="talk-stop" class="btn" type="button">停下</button>
+          <button id="talk-send" class="btn primary" type="button">去办</button>
+        </div>
+      </section>
+    </div>
+  </section>
+  <section id="view-meetings" class="view" role="tabpanel" aria-labelledby="tab-meetings" hidden>
+    <div id="meet" class="chat">
+      <aside id="meet-pane"><div id="meet-list" role="listbox" aria-label="会议"></div></aside>
+      <section id="meet-thread">
+        <div id="meet-head" class="thread-head"></div>
+        <div id="meet-msgs" class="msgs"></div>
+        <div id="meet-bar" class="talkbar" hidden>
+          <textarea id="meet-text" rows="1" maxlength="500" placeholder="要办什么" aria-label="要办什么"></textarea>
+          <button id="meet-clear" class="btn" type="button" hidden></button>
+          <button id="meet-add" class="btn primary" type="button" disabled>建待办</button>
+        </div>
+      </section>
+    </div>
+  </section>
+  <section id="view-memory" class="view page" role="tabpanel" aria-labelledby="tab-memory" hidden><div class="sheet">
+    <div class="sheet-head"><h1>记忆</h1>
+      <div class="remember"><input id="mem-remember-text" maxlength="200" placeholder="记住一句话" aria-label="记住一句话">
+      <select id="mem-remember-type" aria-label="归到"><option value="feedback">我的要求</option><option value="fact">规则和入口</option></select>
+      <button id="mem-remember-submit" class="btn primary" type="button">记住</button></div></div>
+    <div id="memory-pending" class="stack"></div>
+    <div id="memory-list" class="card"></div>
+    <div class="acts"><button id="open-archive" class="btn ghost" type="button" hidden>归档</button>
+    <button id="open-versions" class="btn ghost" type="button">版本</button></div>
+  </div></section>
+  <section id="view-cards" class="view page" role="tabpanel" aria-labelledby="tab-cards" hidden><div class="sheet">
+    <div class="sheet-head"><h1>技能</h1></div>
+    <div id="cards-errors"></div>
+    <div id="cards-pending" class="stack"></div>
+    <div class="card"><div id="cards-list"></div></div>
+    <p id="cards-unsorted" class="meta"></p>
+  </div></section>
+</main>
+
+<dialog id="dlg-reject" aria-labelledby="dlg-reject-title">
+  <div class="dlg-head"><h2 id="dlg-reject-title">为什么不用这条？</h2><span id="dlg-reject-what" class="meta"></span></div>
+  <div class="dlg-body"><div class="reasons" role="group" aria-label="原因">
+    <button id="reject-not-mine" type="button" aria-pressed="false">不是我的事</button>
+    <button id="reject-done" type="button" aria-pressed="false">已经办了</button>
+    <button id="reject-misread" type="button" aria-pressed="false">理解错了</button>
+    <button id="reject-no-reply" type="button" aria-pressed="false">不用回</button>
+  </div></div>
+  <div class="dlg-foot"><button id="dlg-reject-cancel" class="btn" type="button">取消</button><button id="dlg-reject-submit" class="btn primary" type="button">驳回</button></div>
+</dialog>
+
+<dialog id="dlg-todo" aria-labelledby="dlg-todo-title">
+  <div class="dlg-head"><h2 id="dlg-todo-title">编辑待办</h2></div>
+  <div class="dlg-body">
+    <div class="field"><label for="todo-edit-title">标题</label><input id="todo-edit-title" maxlength="40"></div>
+    <div class="field"><label for="todo-edit-action">要做什么</label><textarea id="todo-edit-action" rows="4" maxlength="500"></textarea></div>
+    <div class="field"><label for="todo-edit-card">归到</label><select id="todo-edit-card"></select></div>
+    <details><summary>聊天记录</summary><ol id="dlg-todo-log" class="log"></ol></details>
+  </div>
+  <div class="dlg-foot"><button id="todo-edit-cancel" class="btn" type="button">取消</button><button id="todo-edit-save" class="btn primary" type="button">保存</button></div>
+</dialog>
+
+<dialog id="dlg-skill" aria-labelledby="dlg-skill-title">
+  <div class="dlg-head"><h2 id="dlg-skill-title">存成技能</h2></div>
+  <div class="dlg-body">
+    <div id="skill-loading" role="status"><span class="st live">正在整理办理过程，可以先关掉</span></div>
+    <div id="skill-error" class="ask bad" role="alert" hidden></div>
+    <div id="skill-fields" class="stack-gap" hidden>
+      <div class="field"><label for="skill-title">名字</label><input id="skill-title" maxlength="20"></div>
+      <div class="field"><label for="skill-when">什么时候用</label><textarea id="skill-when" rows="2" maxlength="300"></textarea></div>
+      <div class="field"><label for="skill-how">怎么做（一行一步）</label><textarea id="skill-how" rows="9" maxlength="3000"></textarea></div>
+      <div class="field"><label for="skill-rules">注意（一行一条）</label><textarea id="skill-rules" rows="5" maxlength="1500"></textarea></div>
+    </div>
+  </div>
+  <div class="dlg-foot"><button id="skill-cancel" class="btn" type="button">取消</button><button id="skill-redo" class="btn ghost" type="button" hidden>重新整理</button><button id="skill-save" class="btn primary" type="button" disabled>保存</button></div>
+</dialog>
+
+<dialog id="dlg-memory" aria-labelledby="dlg-memory-title">
+  <div class="dlg-head"><h2 id="dlg-memory-title">改记忆</h2><span id="dlg-memory-what" class="meta"></span></div>
+  <div class="dlg-body">
+    <div id="dlg-memory-fields" class="stack"></div>
+    <details id="dlg-memory-src"><summary>聊天记录</summary><ol id="dlg-memory-log" class="log"></ol></details>
+  </div>
+  <div class="dlg-foot"><button id="memory-edit-drop" class="btn ghost left" type="button" hidden>不等了</button><button id="memory-edit-cancel" class="btn" type="button">取消</button><button id="memory-edit-got" class="btn" type="button" hidden>等到了</button><button id="memory-edit-save" class="btn primary" type="button">保存</button></div>
+</dialog>
+
+<dialog id="dlg-versions" aria-labelledby="dlg-versions-title">
+  <div class="dlg-head"><h2 id="dlg-versions-title">记忆的版本</h2></div>
+  <div class="dlg-body"><div id="dlg-versions-list"></div></div>
+  <div class="dlg-foot end"><button id="dlg-versions-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-archive" aria-labelledby="dlg-archive-title">
+  <div class="dlg-head"><h2 id="dlg-archive-title">归档的记忆</h2></div>
+  <div class="dlg-body"><div id="dlg-archive-list"></div></div>
+  <div class="dlg-foot end"><button id="dlg-archive-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-history" aria-labelledby="dlg-history-title">
+  <div class="dlg-head"><h2 id="dlg-history-title">已处理</h2></div>
+  <div class="dlg-body">
+    <section id="auto-done" aria-labelledby="auto-done-title" hidden><h3 id="auto-done-title" class="phase">它自己办完的<small id="auto-count"></small></h3><div id="auto-list"></div></section>
+    <div id="dlg-history-list"></div></div>
+  <div class="dlg-foot end"><button id="dlg-history-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-grants" aria-labelledby="dlg-grants-title">
+  <div class="dlg-head"><h2 id="dlg-grants-title">不用再问的动作</h2></div>
+  <div class="dlg-body"><div id="dlg-grants-list"></div></div>
+  <div class="dlg-foot end"><button id="dlg-grants-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-humans" aria-labelledby="dlg-humans-title">
+  <div class="dlg-head"><h2 id="dlg-humans-title">换人</h2></div>
+  <div class="dlg-body"><div id="humans-list"></div></div>
+  <div class="dlg-foot"><button id="humans-close" class="btn" type="button">关闭</button><button id="human-new" class="btn primary" type="button">新建数字人</button></div>
+</dialog>
+
+<dialog id="dlg-human-new" aria-labelledby="dlg-human-new-title">
+  <form id="human-form" autocomplete="off" novalidate>
+  <div class="dlg-head"><h2 id="dlg-human-new-title">新建数字人</h2></div>
+  <div class="dlg-body"><div id="human-error" class="ask bad" role="alert" hidden></div>
+    <div class="field"><label for="human-name">姓名</label><input id="human-name" maxlength="20"></div>
+    <div class="field"><label for="human-no">工号</label><input id="human-no" maxlength="20"></div></div>
+  <div class="dlg-foot"><button id="human-cancel" class="btn" type="button">取消</button><button id="human-save" class="btn primary" type="submit">新建</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-human-off" aria-labelledby="dlg-human-off-title">
+  <div class="dlg-head"><h2 id="dlg-human-off-title"></h2></div>
+  <div class="dlg-body"><p id="human-off-text"></p></div>
+  <div class="dlg-foot"><button id="human-off-cancel" class="btn" type="button">取消</button><button id="human-off-submit" class="btn primary" type="button"></button></div>
+</dialog>
+
+<dialog id="dlg-menu" aria-labelledby="dlg-menu-title">
+  <div class="dlg-head"><h2 id="dlg-menu-title">设置</h2></div>
+  <div class="dlg-body">
+    <button id="menu-rules" class="menu-row" type="button"><span class="grow">规则</span></button>
+    <button id="menu-auto" class="menu-row" type="button"><span class="grow">自动回复</span><span id="menu-auto-state"></span></button>
+    <button id="menu-caps" class="menu-row" type="button"><span class="grow">能力</span></button>
+    <button id="menu-account" class="menu-row" type="button"><span class="grow">账号</span><span id="menu-account-state"></span></button>
+    <button id="menu-mail" class="menu-row" type="button"><span class="grow">邮箱</span></button>
+  </div>
+  <div class="dlg-foot end"><button id="menu-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-rules" aria-labelledby="dlg-rules-title">
+  <div class="dlg-head"><h2 id="dlg-rules-title">规则</h2><select id="rules-version" class="chip-select" aria-label="看以前的版本"></select></div>
+  <div class="dlg-body"><div id="rules-error" class="ask bad" role="alert" hidden></div>
+    <textarea id="rules-text" maxlength="20000" aria-label="规则" placeholder="用大白话写：什么情况、怎么做"></textarea></div>
+  <div class="dlg-foot"><button id="rules-cancel" class="btn" type="button">取消</button><button id="rules-save" class="btn primary" type="button">保存</button></div>
+</dialog>
+
+<dialog id="dlg-auto" aria-labelledby="dlg-auto-title">
+  <div class="dlg-head"><h2 id="dlg-auto-title">自动回复</h2></div>
+  <div class="dlg-body"><div id="auto-error" class="ask bad" role="alert" hidden></div>
+    <div id="auto-mode" class="seg" role="radiogroup" aria-label="自动回复"><button id="auto-off" type="button" role="radio" data-automode="off">关</button><button id="auto-shadow" type="button" role="radio" data-automode="shadow">只记不发</button><button id="auto-on" type="button" role="radio" data-automode="on">自动发</button></div>
+    <div id="auto-log"></div></div>
+  <div class="dlg-foot end"><button id="auto-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-caps" aria-labelledby="dlg-caps-title">
+  <div class="dlg-head"><h2 id="dlg-caps-title">能力</h2></div>
+  <div class="dlg-body"><div id="caps-list"></div></div>
+  <div class="dlg-foot end"><button id="caps-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-account" aria-labelledby="dlg-account-title">
+  <form id="account-form" autocomplete="off" novalidate>
+  <div class="dlg-head"><h2 id="dlg-account-title">账号</h2><span id="account-who" class="meta"></span></div>
+  <div class="dlg-body"><div id="account-error" class="ask bad" role="alert" hidden></div>
+    <div class="field"><label for="account-bff">云坊 Key <span id="account-bff-state"></span></label><input id="account-bff" type="password" maxlength="512" autocomplete="new-password"></div>
+    <div class="field"><label for="account-was">WAS Key <span id="account-was-state"></span></label><input id="account-was" type="password" maxlength="512" autocomplete="new-password"></div>
+    <div id="account-test-row" hidden><button id="account-test" class="btn" type="button">给自己发一条测试消息</button>
+      <button id="account-confirm" class="btn primary" type="button" hidden>收到了，是从我的企微发的</button></div></div>
+  <div class="dlg-foot"><button id="account-cancel" class="btn" type="button">取消</button><button id="account-save" class="btn primary" type="submit">核对并保存</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-settings" aria-labelledby="dlg-settings-title">
+  <form id="settings-form" autocomplete="off">
+  <div class="dlg-head"><h2 id="dlg-settings-title">邮箱设置</h2></div>
+  <div class="dlg-body">
+    <div id="settings-error" class="ask bad" role="alert" hidden></div>
+    <label class="switch-row" for="mail-enabled"><input id="mail-enabled" type="checkbox">收邮件</label>
+    <div class="field"><label for="mail-address">邮箱</label><input id="mail-address" type="email" maxlength="256" autocomplete="off"></div>
+    <div class="field"><label for="mail-password">授权码</label><input id="mail-password" type="password" maxlength="256" autocomplete="new-password"></div>
+    <div class="field"><label for="mail-skip-from">不收这些发件人</label><input id="mail-skip-from" maxlength="1000" placeholder="地址里的字，逗号隔开"></div>
+    <details id="settings-servers"><summary>服务器</summary><div class="stack-gap">
+      <div class="field"><label for="mail-imap-host">收信（IMAP）</label><input id="mail-imap-host" maxlength="256"></div>
+      <div class="field"><label for="mail-smtp-host">发信（SMTP）</label><input id="mail-smtp-host" maxlength="256"></div></div></details>
+  </div>
+  <div class="dlg-foot"><button id="settings-cancel" class="btn" type="button">取消</button><button id="settings-save" class="btn primary" type="submit">保存</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-source" aria-labelledby="dlg-source-title">
+  <div class="dlg-head"><h2 id="dlg-source-title">来源</h2></div>
+  <div class="dlg-body"><div id="dlg-source-what" class="box"></div><ol id="dlg-source-log" class="log"></ol></div>
+  <div class="dlg-foot end"><button id="dlg-source-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-merge" aria-labelledby="dlg-merge-title">
+  <div class="dlg-head"><h2 id="dlg-merge-title">并到哪件事？</h2></div>
+  <div class="dlg-body"><div id="dlg-merge-list" class="stack" role="group" aria-label="事情"></div></div>
+  <div class="dlg-foot"><button id="dlg-merge-cancel" class="btn" type="button">取消</button><button id="dlg-merge-submit" class="btn primary" type="button" disabled>合并</button></div>
+</dialog>
+
+
+
+<dialog id="dlg-report" aria-labelledby="dlg-report-title">
+  <div class="dlg-head"><h2 id="dlg-report-title">日报</h2><span id="dlg-report-at" class="meta"></span></div>
+  <div class="dlg-body"><pre id="dlg-report-text"></pre></div>
+  <div class="dlg-foot end"><button id="dlg-report-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const S = {items: [], state: {}, proposals: [], memory: {people: [], commitments: [], closed: [], asks: [], facts: [], others: [], archived: []}, mem: null, memEdits: {}, memShown: '',
+  cards: {list: [], errors: [], unsorted: 0, allow_auto: false, buyer_url: ''},
+  drafts: {}, edits: {}, cur: null, reject: null, reason: '',
+  item: null, seg: {}, said: {}, talk: {id: null, data: null}, ctx: {id: null, msgs: null}, shownD: {}, openEv: new Set(), mergeTo: null, skill: {}, skillOf: null, box: 'open', rbox: 'open',
+  tab: 'todos', sel: null, open: false, thread: {id: null, msgs: null}, shown: {head: '', msgs: '', compose: ''}, stick: true};
+const REASONS = {'reject-not-mine': '不是我的事', 'reject-done': '已经办了', 'reject-misread': '理解错了', 'reject-no-reply': '不用回'};
+const LABEL = {open: '待处理', sending: '发送中', sent: '已发出', unknown: '结果未确认', done: '办完了', dropped: '不办了'};
+const app = i => i.source === 'mail' ? '邮箱' : '企微';   // 本人在哪里看、在哪里回
+const label = i => i.status === 'answered' ? (i.replied ? `已在${app(i)}回` : '不用回') : (LABEL[i.status] || i.status);
+const CHECK = '<svg class="check" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>';
+const BACK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const enc = encodeURIComponent;
+const narrow = () => matchMedia('(max-width:720px)').matches;
+
+/* ---------- 接口 ---------- */
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  return r.json();
+}
+function toast(t) {
+  const el = $('toast'); el.textContent = t; el.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+function setCards(c) {
+  S.cards = {list: c.cards || [], errors: c.errors || [], unsorted: c.unsorted || 0, allow_auto: !!c.allow_auto,
+    buyer_url: c.buyer_url || ''};
+}
+async function load() {
+  try {
+    const [a, p, c, m] = await Promise.all([api('/api/items'), api('/api/proposals'), api('/api/cards'), api('/api/memory')]);
+    S.items = a.items || []; S.state = a.state || {}; S.proposals = p.proposals || []; setCards(c); setMemory(m);
+  } catch (e) {
+    S.state = {...S.state, last_error: '本机服务没开，稍后自动重试'};
+  }
+  render();
+  fetchThread(); fetchDetail(); fetchMeetings();
+}
+function setMemory(m) {
+  S.dream = m.dream || null;
+  S.memory = {people: m.people || [], commitments: m.commitments || [], closed: m.closed || [], asks: m.asks || [], facts: m.facts || [], others: m.others || [], archived: m.archived || []};
+}
+async function simple(b, path, okText, body = {}) {
+  b.disabled = true;
+  try {
+    const r = await api(path, body);
+    toast(r.ok ? okText : (r.error || '没成功'));
+    if (r.ok) await load();
+    return r;
+  } catch (e) { toast('本机服务没开'); return null; }
+  finally { b.disabled = false; }
+}
+async function fetchThread() {   // 选中会话的最近 40 条消息；没拉到之前用事项自带的 8 条顶上
+  const c = curConv();
+  if (!c) return;
+  const id = c.item.id;
+  try {
+    const r = await api(`/api/items/${enc(id)}/msgs`);
+    if (r.msgs && curConv()?.item.id === id) { S.thread = {id, msgs: r.msgs}; renderThread(); }
+  } catch (e) { /* 拉不到就继续用事项自带的消息 */ }
+}
+
+/* ---------- 状态 ---------- */
+function hhmm(t) { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function cardTitle(name) { const c = S.cards.list.find(x => x.name === name); return c ? c.title : name; }
+function lastIn(i) { const m = [...(i.msgs || [])].reverse().find(x => !x.mine); return m ? (i.source === 'mail' ? m.text.split('\n\n').slice(1).join(' ') : m.text) : ''; }   // 邮件第一段是主题和收件人
+function pendingItems() {
+  const open = S.items.filter(i => !i.archived && ((i.kind === 'reply' && (i.status === 'open' || i.status === 'unknown')) || (i.kind === 'todo' && i.status === 'open')));
+  const rank = i => i.status === 'unknown' ? 0 : (i.ask ? 1 : 2);
+  return open.sort((a, b) => rank(a) - rank(b) || (b.updated_at || 0) - (a.updated_at || 0));
+}
+function convs() {   // 待回的话按人（item.title）归并；每组先处理结果未确认的，再处理要拍板的，再按新旧
+  const groups = new Map();
+  pendingItems().filter(i => i.kind === 'reply').forEach(i => {
+    const k = i.title || i.id;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(i);
+  });
+  return [...groups].map(([key, items]) => ({key, name: key, items, item: items[0],
+    bad: items.some(i => i.status === 'unknown'), ask: items.some(i => i.ask && i.status !== 'unknown')}));
+}
+function repliedConvs() {   // 回过的话一条一行，新的在前
+  return S.items.filter(i => i.replied).sort((a, b) => b.replied.t - a.replied.t)
+    .map(i => ({key: i.id, name: i.title || i.id, items: [i], item: i, done: true}));
+}
+function boxConvs() { return S.rbox === 'done' ? repliedConvs() : convs(); }
+function curConv() {
+  const list = boxConvs();
+  return list.find(c => c.key === S.sel) || null;
+}
+function todoItems() { return pendingItems().filter(i => i.kind === 'todo' && i.source !== 'memory'); }   // 到期的跟进就是「等别人」里标红的那条
+function autoDone(i) { return !!(i && i.kind === 'todo' && i.status === 'done' && i.closed_why && i.talk); }   // 办理对话办完、自动归档的
+function closedTodo(i) { return !!(i && i.kind === 'todo' && !i.archived && i.source !== 'memory' && ['done', 'dropped'].includes(i.status)); }
+function closedItems() { return S.items.filter(closedTodo).sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0)); }
+function curItem() {
+  if (S.box === 'done') return closedItems().find(i => i.id === S.item) || null;
+  return todoItems().find(i => i.id === S.item) || S.items.find(i => i.id === S.item && autoDone(i)) || null;
+}
+function facts() { return S.proposals.filter(p => p.kind === 'fact' || p.kind === 'memory'); }
+function cardProps() { return S.proposals.filter(p => p.kind !== 'fact' && p.kind !== 'memory'); }
+function hue(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; }
+function avatar(name, cls = '') {
+  const ch = [...String(name || '').replace(/^[\s「『"“(（\[【]+/, '')][0] || '?';
+  return `<span class="av ${cls}" style="--h:${hue(name)}" aria-hidden="true">${esc(ch)}</span>`;
+}
+function stamp(m) {
+  if (!m.t) return m.time || '';
+  const d = new Date(m.t * 1000);
+  return d.toDateString() === new Date().toDateString() ? m.time : `${d.getMonth() + 1}月${d.getDate()}日 ${m.time}`;
+}
+
+/* ---------- 视图：一块界面一个函数 ---------- */
+function render() {
+  renderBar(); renderTabs(); renderConvs(); renderThread(); renderPending(); renderDetail(); renderAuto();
+  renderMemory(); renderCards();
+}
+
+function renderBar() {
+  const st = S.state, bad = !!st.last_error;
+  $('sync-state').classList.toggle('bad', bad);
+  $('sync-text').textContent = st.paused ? '已暂停' : (st.last_pull ? hhmm(st.last_pull) + ' 已拉取' : '还没拉取');
+  $('sync-toggle').textContent = st.paused ? '继续' : '暂停';
+  renderWho();
+  $('tab-meetings').hidden = !st.meetings;
+  $('buyer-down').hidden = !st.buyer_down;
+  $('alert').innerHTML = bad ? `<div>${esc(st.last_error)}</div>` : '';
+  $('profile-draft-hint').hidden = !st.profile_draft;
+}
+
+const TABS = ['todos', 'replies', 'meetings', 'memory', 'cards'];
+function renderTabs() {
+  const cs = convs(), todos = todoItems(), late = S.memory.commitments.filter(c => c.overdue).length;
+  const n = {todos: [todos.length, late > 0 || todos.some(i => i.ask || (i.talk && i.talk.asks))],
+    replies: [cs.length, cs.some(c => c.ask || c.bad)], 
+    meetings: [0, false], memory: [facts().length, false], cards: [cardProps().length, S.cards.errors.length > 0]};
+  $('tab-todos').hidden = !todosOn();
+  if (S.tab === 'todos' && !todosOn()) { S.tab = 'replies'; history.replaceState(null, '', '#replies'); }
+  TABS.forEach(t => {
+    const b = $('tab-' + t + '-n');
+    b.textContent = n[t][0] || ''; b.classList.toggle('hot', n[t][1]);
+    $('tab-' + t).setAttribute('aria-selected', String(S.tab === t));
+    $('view-' + t).hidden = S.tab !== t;
+  });
+}
+
+function convRow(c) {
+  const i = c.item, sel = c.key === S.sel;
+  return `<button id="conv-${esc(i.id)}" class="conv" type="button" role="option" aria-selected="${sel}" data-conv="${esc(c.key)}">
+    ${avatar(c.name)}
+    <span class="conv-main">
+      <span class="conv-top"><span class="conv-name">${esc(c.name)}</span>${c.items.length > 1 ? `<span class="cnt">${c.items.length}</span>` : ''}<span class="conv-time">${esc(c.done ? hhmm(i.replied.t) : i.time)}</span></span>
+      ${i.where ? `<span class="conv-where">${esc(i.where)}</span>` : ''}
+      <span class="conv-sub"><span class="conv-prev">${esc(c.done ? i.replied.text : lastIn(i))}</span>${c.bad ? '<span class="badge bad" title="结果未确认"></span>' : (c.ask ? '<span class="badge ask" title="要你拍板"></span>' : '')}</span>
+    </span></button>`;
+}
+function renderConvs() {
+  const list = boxConvs(), done = S.rbox === 'done';
+  ['open', 'done'].forEach(k => $('reply-box-' + k).setAttribute('aria-selected', String(S.rbox === k)));
+  if (!list.find(c => c.key === S.sel)) {   // 选中的会话处理完了：宽屏换到第一行，窄屏回列表
+    S.sel = list[0] ? list[0].key : null;
+    if (narrow()) S.open = false;
+  }
+  $('chat').classList.toggle('open', S.open && !!S.sel);
+  let day = '';
+  $('conv-list').innerHTML = list.map(c => {   // 已回的按哪天回的分段
+    const d = done ? dayOf(c.item.replied.t) : '', head = d !== day ? `<div class="group-head">${esc(d)}</div>` : '';
+    day = d;
+    return head + convRow(c);
+  }).join('') || `<p class="list-empty">${done ? '还没有回过的话' : '没有要回的话'}</p>`;
+}
+
+function threadMsgs(c) {
+  const i = c.item;
+  return S.thread.id === i.id && S.thread.msgs ? S.thread.msgs : (i.msgs || []);
+}
+function bubbles(msgs, key) {
+  let prev = 0, at = '', out = '';
+  msgs.forEach(m => {
+    const moved = m.where && m.where !== at;   // 并进来的别处会话：换会话时标一下
+    if (moved) at = m.where;
+    if (moved || !prev || !m.t || m.t - prev > 300) out += `<div class="tdiv">${moved ? esc(m.where) + ' · ' : ''}${esc(stamp(m))}</div>`;
+    prev = m.t || prev;
+    const from = !m.mine && m.who && m.who !== key ? `<span class="from">${esc(m.who)}</span>` : '';
+    const body = m.image ? `<a class="pic" href="${esc(m.image)}" target="_blank" rel="noopener"><img src="${esc(m.image)}" alt="图片" loading="lazy"></a>`
+      : `<div class="bubble">${esc(m.text)}</div>`;
+    out += `<div class="msg ${m.mine ? 'me' : 'them'}${m.hit ? ' hit' : ''}">${from}${body}</div>`;
+  });
+  return out;
+}
+function msgsHtml(c) {
+  const i = c.item;
+  let out = bubbles(threadMsgs(c), c.name);
+  if (i.status === 'unknown' && i.sent_text)
+    out += `<div class="msg me unsure" id="${esc(i.id)}-sent-text"><div class="bubble">${esc(i.sent_text)}</div></div>`;
+  if (c.done && i.status === 'sent' && i.replied && !threadMsgs(c).some(m => m.mine && m.text === i.replied.text))   // 刚发出，还没拉回来
+    out += `<div class="msg me" id="${esc(i.id)}-sent-text"><div class="bubble">${esc(i.replied.text)}</div></div>`;
+  return out;
+}
+function headHtml(c) {
+  const i = c.item, card = i.card || '';
+  const opts = '<option value="">未分类' + (i.hint && !card ? ' · ' + esc(i.hint) : '') + '</option>'
+    + S.cards.list.map(x => `<option value="${esc(x.name)}"${x.name === card ? ' selected' : ''}>${esc(x.title)}</option>`).join('');
+  return `<button id="thread-back" class="btn ghost icon" type="button" aria-label="返回">${BACK}</button>
+    ${avatar(c.name, 'sm')}
+    <div class="grow"><div class="thread-name">${esc(c.name)}</div>${i.where ? `<div class="meta">${esc(i.where)}</div>` : ''}</div>
+    ${c.done ? `<span id="thread-state" class="pill">${label(i)}</span>` : `<select id="thread-card" class="chip-select${card ? '' : ' unsorted'}" data-id="${esc(i.id)}" aria-label="技能">${opts}</select>`}`;
+}
+function memsHtml(list, id) {   // 这次用到的记忆，点开就能改
+  return list && list.length ? `<div class="mems" id="${esc(id)}-mems"><span>用到的记忆</span>${list.map(m => `<button class="memchip" type="button" data-memedit="${esc(m.name)}">${esc(m.text)}</button>`).join('')}</div>` : '';
+}
+function composeHtml(c) {
+  if (c.done) return '';
+  const i = c.item, id = esc(i.id);
+  if (i.status === 'unknown') return `<div class="compose badstate">
+    <div class="ask bad" id="${id}-unknown">${esc(i.ask || `发送结果没确认，先去${app(i)}里看一眼`)}</div>
+    <div class="compose-acts"><button id="${id}-reopen" class="btn" type="button" data-act="reopen" data-id="${id}">没发出去</button>
+    <button id="${id}-confirm-sent" class="btn primary" type="button" data-act="done" data-id="${id}">确认发出了</button></div></div>`;
+  const text = S.drafts[i.id] ?? i.draft ?? '';
+  return `<div class="compose">
+    ${i.ask ? `<div class="ask" id="${id}-ask">${esc(i.ask)}</div>` : ''}
+    <textarea id="reply-text" data-id="${id}" rows="3" placeholder="还没拟好稿，自己写一句" aria-label="要发的话">${esc(text)}</textarea>
+    ${memsHtml(i.mem, i.id)}
+    <div class="compose-acts">
+      <button id="${id}-drop" class="btn ghost" type="button" data-act="reject" data-id="${id}">驳回</button>
+      ${i.always && i.card ? `<button id="${id}-always" class="btn" type="button" data-act="always" data-id="${id}">以后这类直接办</button>` : ''}
+      ${i.to_name
+        ? `<button id="${id}-send" class="btn primary" type="button" data-act="send" data-id="${id}"${text.trim() ? '' : ' disabled'}>以${esc(S.state.me || '我')}发送</button>`
+        : `<button id="${id}-copy" class="btn primary" type="button" data-act="copy" data-id="${id}"${text.trim() ? '' : ' disabled'}>复制去${app(i)}回</button>`}
+    </div></div>`;
+}
+function renderThread() {   // 三块各自比对，没变就不重绘；输入框重绘时保留焦点和光标
+  const c = curConv(), sh = S.shown;
+  $('thread').hidden = !c;
+  if (!c) { sh.head = sh.msgs = sh.compose = ''; return; }
+  const i = c.item, switched = sh.id !== i.id;
+  let bottom = false;
+  sh.id = i.id;
+  const hk = JSON.stringify([i.id, c.key, c.done, i.status, i.where, i.card, i.hint, S.cards.list.map(x => [x.name, x.title])]);
+  if (hk !== sh.head) { $('thread-head').innerHTML = headHtml(c); sh.head = hk; }
+  const mk = JSON.stringify([i.id, c.done, threadMsgs(c), i.status, i.sent_text, i.replied]);
+  if (mk !== sh.msgs) {
+    const box = $('thread-msgs');
+    box.innerHTML = msgsHtml(c); sh.msgs = mk;
+    if (switched || S.stick) { bottom = true; S.stick = true; }
+  }
+  const ck = JSON.stringify([i.id, c.done, i.mem, i.status, i.ask, i.to_name, i.draft]);
+  if (ck !== sh.compose) {
+    const ta = $('reply-text'), focused = ta && document.activeElement === ta && ta.dataset.id === i.id;
+    const pos = focused ? [ta.selectionStart, ta.selectionEnd] : null;
+    $('thread-compose').innerHTML = composeHtml(c); sh.compose = ck;
+    if (pos) { const t = $('reply-text'); if (t) { t.focus(); t.setSelectionRange(pos[0], pos[1]); } }
+  }
+  if (bottom) {   // 输入区画完会把消息区挤矮：全部画完再贴底，下一帧再补一次
+    const box = $('thread-msgs'); box.scrollTop = box.scrollHeight;
+    requestAnimationFrame(() => { if (S.stick) box.scrollTop = box.scrollHeight; });
+  }
+}
+function selectConv(key) {
+  S.sel = key; S.open = true; S.stick = true;
+  renderConvs(); renderThread(); fetchThread();
+}
+
+function kindChip(i) {
+  const card = i.card;
+  return card ? `<span class="kind">${esc(cardTitle(card))}</span>`
+    : `<span class="kind unsorted">未分类${i.hint ? ' · ' + esc(i.hint) : ''}</span>`;
+}
+
+function taskCard(id, cls, mark, markCls, inner) {
+  return `<article id="${id}" class="card task${cls}"><span class="src ${markCls}" aria-hidden="true">${esc(mark)}</span><div class="task-main">${inner}</div></article>`;
+}
+function state(i) {   // 列表上的状态：[样式, 字]
+  const t = i.talk;
+  if (closedTodo(i)) return i.status === 'done' ? ['ok', '办完了'] : ['', '不办了'];
+  if (t && t.asks) return ['hot', '等你同意'];
+  if (t && t.status === 'running') return ['live', '正在办'];
+  if (t && t.status === 'failed') return ['bad', '卡住了'];
+  if (t && t.status === 'idle') return ['ok', '等你看'];
+  if (t && t.status === 'stopped') return ['', '停下了'];
+  return i.ask ? ['hot', '要拍板'] : null;
+}
+function stHtml(st) { return st ? `<span class="st ${st[0]}">${st[1]}</span>` : ''; }
+function todoRow(i) {
+  const n = (i.parts || []).length;
+  return `<button id="item-${esc(i.id)}" class="todo" type="button" role="option" aria-selected="${i.id === S.item}" data-item="${esc(i.id)}">
+    <span class="todo-top"><span class="todo-name">${esc(i.title)}</span>${n ? `<span class="cnt" title="${n + 1} 条合成一件">${n + 1}</span>` : ''}${(S.box === 'done' && i.status === 'done' ? '' : stHtml(state(i))) || `<span class="conv-time">${esc(S.box === 'done' ? hhmm(i.updated_at) : i.time)}</span>`}</span>
+    <span class="todo-sub">${esc(S.box === 'done' && i.closed_why || i.action)}</span></button>`;
+}
+function dayOf(t) {
+  const d = new Date(t * 1000), n = dayDiff(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+  return n <= 0 ? '今天' : n === 1 ? '昨天' : `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+function renderPending() {   // 在办按人分组，办完按哪天办完分组
+  const done = S.box === 'done', list = done ? closedItems() : todoItems(), groups = new Map();
+  ['open', 'done'].forEach(k => $('box-' + k).setAttribute('aria-selected', String(S.box === k)));
+  list.forEach(i => { const k = done ? dayOf(i.updated_at) : i.person || '其他'; groups.has(k) ? groups.get(k).push(i) : groups.set(k, [i]); });
+  if (!curItem()) {   // 正看着的自动归档了：留着让人看完；本人关掉的：宽屏换到第一件，窄屏回列表
+    const first = groups.size ? [...groups.values()][0][0] : null;
+    S.item = first ? first.id : null;
+    $('desk').classList.remove('open');
+  }
+  $('pending-list').innerHTML = [...groups].map(([k, xs]) => `<div class="group"><div class="group-head">${done ? '' : avatar(k, 'xs')}${esc(k)}</div>${xs.map(todoRow).join('')}</div>`).join('')
+    || `<p class="list-empty">${done ? '还没有办完的事' : '没有要办的事'}</p>`;
+  $('waiting-list').innerHTML = !done && S.memory.commitments.length ? `<div class="group-head">等别人</div>${S.memory.commitments.map(waitRow).join('')}` : '';
+}
+function waitRow(c) {
+  const late = c.overdue ? Math.max(dayDiff(c.due), 1) : 0;
+  const st = late ? `<span class="st bad">过期 ${late} 天</span>` : `<span class="conv-time">${c.due ? esc(c.due.slice(5)) : ''}</span>`;
+  return `<button id="wait-${esc(c.name)}" class="todo" type="button" data-memedit="${esc(c.name)}">
+    <span class="todo-top"><span class="todo-name">${esc(c.what || c.description)}</span>${st}</span><span class="todo-sub">${esc(c.who)}</span></button>`;
+}
+
+/* ---------- 一件事：来龙去脉和办理 ---------- */
+function segOf(i) { return S.seg[i.id] || (i.talk ? 'talk' : 'context'); }
+function detailHead(i) {
+  const id = esc(i.id), seg = segOf(i), card = i.card || '', t = i.talk, closed = closedTodo(i);
+  const opts = '<option value="">未分类' + (i.hint && !card ? ' · ' + esc(i.hint) : '') + '</option>'
+    + S.cards.list.map(x => `<option value="${esc(x.name)}"${x.name === card ? ' selected' : ''}>${esc(x.title)}</option>`).join('');
+  return `<div class="detail-top"><button id="detail-back" class="btn ghost icon" type="button" aria-label="返回">${BACK}</button>
+    <div class="grow"><h1 class="detail-title">${esc(i.title)}</h1><div class="meta">${esc(i.where)} · ${esc(i.time)}</div></div>
+    <div class="acts">
+      ${closed ? `<button id="${id}-reopen" class="btn" type="button" data-reopen="/api/items/${enc(i.id)}/reopen">退回</button>`
+        : `<button id="${id}-drop" class="btn ghost" type="button" data-act="reject" data-id="${id}">不办</button>`}
+      ${closed ? '' : `<button id="${id}-done" class="btn" type="button" data-act="done" data-id="${id}">我办完了</button>`}
+      ${!closed && i.always && card ? `<button id="${id}-always" class="btn" type="button" data-act="always" data-id="${id}">以后这类直接办</button>` : ''}
+      ${!closed && !t && seg !== 'talk' ? `<button id="${id}-go" class="btn primary" type="button" data-act="go" data-id="${id}">去办</button>` : ''}
+    </div></div>
+    ${i.action ? `<p class="quote">${esc(i.action)}</p>` : ''}
+    ${i.ask ? `<div class="ask">${esc(i.ask)}</div>` : ''}
+    ${memsHtml(i.mem, i.id)}
+    <div class="detail-bar"><div class="seg" role="tablist">
+      <button id="seg-context" type="button" role="tab" data-seg="context" aria-selected="${seg === 'context'}">来龙去脉</button>
+      <button id="seg-talk" type="button" role="tab" data-seg="talk" aria-selected="${seg === 'talk'}">办理${t ? stHtml(state(i)) : ''}</button></div>
+      ${/^https?:\/\//.test(i.link || '') ? `<button id="${id}-open-link" class="btn ghost" type="button" data-act="open-link" data-id="${id}">打开链接</button>` : ''}
+      ${i.id.startsWith('b-') && S.cards.buyer_url ? `<button id="${id}-open-buyer" class="btn ghost" type="button" data-act="open-buyer" data-id="${id}">打开采购数字人</button>` : ''}
+      ${closed ? '' : `<button id="${id}-edit" class="btn ghost" type="button" data-act="open-todo" data-id="${id}">编辑</button>`}
+      ${closed ? '' : `<button id="${id}-merge" class="btn ghost" type="button" data-act="open-merge" data-id="${id}">合并</button>`}
+      ${t && t.status !== 'running' && !card ? `<button id="${id}-skill" class="btn ghost" type="button" data-act="open-skill" data-id="${id}">存成技能</button>` : ''}
+      ${t && S.talk.id === t.id && S.talk.data?.files.length ? `<button id="talk-reveal" class="btn ghost" type="button" data-talk="${t.id}">文件夹</button>` : ''}
+      ${closed ? '' : `<select id="detail-card" class="chip-select${card ? '' : ' unsorted'}" data-id="${id}" aria-label="技能">${opts}</select>`}</div>`;
+}
+function contextHtml(i) {
+  const parts = (i.parts || []).map(p => `<li id="part-${esc(p.id)}"><div class="grow"><div>${esc(p.title)}</div><div class="meta">${esc(p.action)}</div></div>
+    <button id="${esc(p.id)}-split" class="btn ghost" type="button" data-act="split" data-id="${esc(p.id)}">不是一件事，拆开</button></li>`).join('');
+  const msgs = S.ctx.id === i.id && S.ctx.msgs ? S.ctx.msgs : (i.msgs || []);
+  return (parts ? `<ul class="parts">${parts}</ul>` : '') + (bubbles(msgs, i.person) || '<p class="empty">没有聊天记录</p>');
+}
+function fileFinder(files) {   // 回复里写的文件名 → 文件夹里的真实路径；重名又没写全的不认
+  const paths = new Set(files), names = {};
+  files.forEach(f => {
+    const ps = f.split('/');
+    ps.forEach((_, n) => { if (n) paths.add(ps.slice(0, n).join('/')); });
+    const base = ps[ps.length - 1]; names[base] = base in names ? '' : f;
+  });
+  return x => { const k = x.trim().replace(/^\.\//, '').replace(/\/$/, ''); return paths.has(k) ? k : Object.hasOwn(names, k) ? names[k] : ''; };
+}
+function inlineMd(x, o) {
+  return x.split(/(`[^`]+`|\[[^\]]+\]\([^)\s]+\))/).map((s, n) => {
+    if (!(n % 2)) return esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    const l = s.match(/^\[([^\]]+)\]\((.+)\)$/), label = l ? l[1] : s.slice(1, -1), to = l ? l[2] : label, f = o.find(to);
+    if (f) return `<button id="${o.id}-file-${o.n++}" class="filelink" type="button" data-file="${esc(f)}">${esc(label)}</button>`;
+    if (l && /^https?:\/\//.test(to)) return `<a href="${esc(to)}" target="_blank" rel="noopener">${esc(label)}</a>`;
+    return l ? esc(label) : `<code>${esc(label)}</code>`;
+  }).join('');
+}
+function md(t, o) {   // 够用的 Markdown：代码块、标题、列表、表格、链接、粗体、行内代码、文件名
+  return String(t).split(/```/).map((b, n) => n % 2 ? `<pre><code>${esc(b.replace(/^\w*\n/, ''))}</code></pre>` : mdBlock(b, o)).join('');
+}
+function mdBlock(text, o) {
+  const out = []; let kind = '', buf = [];
+  const li = /^\s*(?:[-*•–]|(\d+)[.、)])\s+(.*)$/, cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => inlineMd(c.trim(), o));
+  const flush = () => {
+    if (kind === 'p') out.push(`<p>${buf.map(x => inlineMd(x, o)).join('<br>')}</p>`);
+    if (kind === 'ul' || kind === 'ol') out.push(`<${kind}${kind === 'ol' ? ` start="${Number(buf[0].match(li)[1])}"` : ''}>${buf.map(x => `<li>${inlineMd(x.match(li)[2], o)}</li>`).join('')}</${kind}>`);
+    if (kind === 'table') {
+      const rule = /^[\s|:-]+$/, head = buf.length > 1 && rule.test(buf[1]);
+      out.push(`<div class="tbl"><table>${buf.filter((r, n) => !(head && n === 1)).map((r, n) => `<tr>${cells(r).map(c => head && !n ? `<th>${c}</th>` : `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`);
+    }
+    kind = ''; buf = [];
+  };
+  text.split('\n').forEach(x => {
+    const m = x.match(li), h = x.match(/^#{1,6}\s+(.*)$/);
+    const k = !x.trim() ? '' : h ? 'h' : m ? (m[1] ? 'ol' : 'ul') : /^\s*\|.*\|\s*$/.test(x) ? 'table' : 'p';
+    if (k !== kind) flush();
+    if (k === 'h') out.push(`<h4>${inlineMd(h[1], o)}</h4>`);
+    else if (k) { kind = k; buf.push(x); }
+  });
+  flush();
+  return out.join('');
+}
+const TOOL = {Bash: '运行命令', Read: '读文件', Write: '写文件', Edit: '改文件', WebFetch: '打开网址', Glob: '找文件', Grep: '搜内容', NotebookEdit: '改文件', WebSearch: '上网搜索', Skill: '用技能', Task: '派子任务', Agent: '派子任务', TodoWrite: '列计划', ToolSearch: '找工具',
+  mcp__me__send: '发消息', mcp__me__wait_for: '登记等回复', mcp__me__later: '设跟进', mcp__me__later_cancel: '取消跟进', mcp__me__progress: '报进度',
+  mcp__me__remember: '记一条', mcp__me__recall: '查记忆', mcp__me__submit: '登记提交', mcp__me__not_mine: '退回消息'};
+function talkTool(t) { return TOOL[t] || (/^mcp__(claude-in-chrome|browser)__/.test(t) ? '操作浏览器' : t.startsWith('mcp__') ? '用 ' + esc(t.split('__').slice(1).join(' · ')) : esc(t)); }
+function askName(a) { return a.say ? '发消息' : a.note ? '记一条' : a.submit ? '提交' : talkTool(a.tool); }
+function askHtml(a) {
+  if (a.status !== 'open') return `<div class="askbox past" id="ask-${a.id}">${{approved: '已同意', denied: '没同意', expired: '没答复', auto: '不用点了'}[a.status] || ''}：${askName(a)}${a.reply ? ' · ' + esc(a.reply) : ''}</div>`;
+  const main = a.say || a.submit || a.note || a.input.command || a.input.url || a.input.file_path || a.input.path || JSON.stringify(a.input);
+  const plain = a.input.description || a.input.url || a.input.file_path || '';
+  const more = a.input.content || a.input.new_string || '';
+  return `<div class="askbox" id="ask-${a.id}"><b>${a.say ? '要给' + esc(a.say_to || curItem()?.person || '对方') + '发消息' : a.note ? '要记住' : a.submit ? '要提交' : a.why || '要' + askName(a)}</b>
+    ${a.say || a.submit || a.note ? `<pre>${esc(main)}</pre>` : `${plain ? `<div id="ask-${a.id}-plain">${esc(plain)}</div>` : ''}<details id="ask-${a.id}-raw"><summary>原文</summary><pre>${esc(main)}</pre>${more ? `<pre>${esc(more)}</pre>` : ''}</details>`}
+    <div class="ask-acts"><input id="ask-${a.id}-reply" placeholder="不同意的话，说一句为什么" aria-label="不同意的理由" value="${esc(S.said['ask' + a.id] || '')}" data-ask="${a.id}">
+    <button id="ask-${a.id}-deny" class="btn" type="button" data-askdo="deny" data-ask="${a.id}">不同意</button>
+    <button id="ask-${a.id}-ok" class="btn primary" type="button" data-askdo="approve" data-ask="${a.id}">${a.remember ? '同意，以后不问' : '同意'}</button></div>${a.remember ? `<span class="meta">${esc(a.remember)}</span>` : ''}</div>`;
+}
+function notedHtml(text, id) {
+  let r = {};
+  try { r = JSON.parse(text); } catch (e) { /* 没记上 */ }
+  return r.ok ? `<div class="mems" id="ev-${id}-noted"><span>记住了</span><button class="memchip" type="button" data-memedit="${esc(r.name)}">${esc(r.text)}</button></div>` : `<div class="ev note">没记上：${esc(r.error || '格式不对')}</div>`;
+}
+function sentHtml(text, id) {
+  let r = {};
+  try { r = JSON.parse(text); } catch (e) { /* 不是结果 */ }
+  if (r.ok && r.to) return `<div class="askbox past sent" id="ev-${id}-sent">已发给${esc(r.to)} · ${esc(r.by)}<pre>${esc(r.text)}</pre></div>`;
+  return r.error ? `<div class="ev note" id="ev-${id}-sent">${esc(r.unknown ? r.error : '没发出去：' + r.error)}</div>` : '';
+}
+const isMe = (e, w) => e.tool === 'Bash' && new RegExp(` -m core --user \\S+ ${w} `).test(e.what);
+function stepName(e) {   // 这一步做了什么，说人话；有现成的中文说明就用
+  if (isMe(e, 'say')) return '发消息';
+  if (isMe(e, 'submit')) return '登记提交';
+  if (isMe(e, 'recall')) return '查记忆';
+  if (isMe(e, 'note')) return '记住';
+  if (/[一-鿿]/.test(e.desc || '')) return esc(e.desc);
+  if (e.tool === 'Bash') return /\b(cua-driver|osascript)\b/.test(e.what) ? '操作电脑上的应用' : /^\s*python/.test(e.what) ? '运行脚本' : /^\s*(grep|sed|cat|ls|find|head|tail|rg)\b/.test(e.what) ? '查内容' : '运行命令';
+  return talkTool(e.tool) + (/^(Read|Write|Edit|NotebookEdit)$/.test(e.tool) ? ' ' + esc(e.what.split('/').pop()) : '');
+}
+function stepHtml(e, o) {
+  return `<details class="ev tool" id="ev-${e.id}" data-ev="${e.id}"${S.openEv.has(e.id) ? ' open' : ''}><summary>${stepName(e)}</summary><pre>${esc(e.what)}${o && o.text ? '\n\n' + esc(o.text) : ''}</pre></details>`;
+}
+function stepsHtml(g) {   // 连着的操作折成一行，点开才看
+  const n = g.filter(x => x.step).length, mins = Math.round((g[g.length - 1].at - g[0].at) / 60), id = g[0].id;
+  return `<details class="ev steps" id="ev-${id}-steps" data-ev="-${id}"${S.openEv.has(-id) ? ' open' : ''}><summary>${n ? `办了 ${n} 步` : '过程'}${mins > 0 ? ` · ${mins} 分钟` : ''}</summary><div class="steps-in">${g.map(x => x.html).join('')}</div></details>`;
+}
+function eventsHtml(d) {
+  const outs = {}, find = fileFinder(d.files), out = [];
+  let g = [], last = '', toolLater = false;
+  const passing = new Set();   // 后面又接着动手的短话：只是过程
+  d.events.forEach(e => { if (e.kind === 'out') outs[e.ref] = e; });
+  [...d.events].reverse().forEach(e => {
+    if (e.kind === 'user') toolLater = false;
+    else if (e.kind === 'tool') toolLater = true;
+    else if (e.kind === 'say' && toolLater && e.text.length <= 120 && !e.text.includes('\n') && !(e.mem || []).length) passing.add(e.id);
+  });
+  const flush = () => { if (g.length) out.push(stepsHtml(g)); g = []; };
+  const show = html => { if (html) { flush(); out.push(html); } };
+  const hide = (e, html, step) => g.push({id: e.id, at: e.at, html, step});
+  const say = e => (e.text ? `<div class="ev say" id="ev-${e.id}">${md(e.text, {find, id: 'ev-' + e.id, n: 0})}</div>` : '') + memsHtml(e.mem, 'ev-' + e.id);
+  d.events.forEach(e => {
+    const o = outs[e.ref];
+    if (e.kind === 'user') { last = ''; show(`<div class="ev user">${esc(e.text)}</div>`); }
+    else if (e.kind === 'say') passing.has(e.id) ? hide(e, say(e)) : show(say(e));
+    else if (e.kind === 'note') show(`<div class="ev note">${esc(e.text)}</div>`);
+    else if (e.kind === 'ask') { if (e.ask) e.ask.status === 'approved' ? hide(e, askHtml(e.ask)) : show(askHtml(e.ask)); }
+    else if (e.kind === 'tool') {
+      last = stepName(e);
+      const result = o && !o.bad && (isMe(e, 'note') ? notedHtml(o.text, e.id) : isMe(e, 'say') ? sentHtml(o.text, e.id) : '');
+      result ? show(result) : hide(e, stepHtml(e, o), true);
+    }
+  });
+  flush();
+  return out.join('') + (d.error ? `<div class="ask bad" id="talk-error">${esc(d.error)}</div>` : d.status === 'running' && !d.asks.length ? `<div class="ev" id="talk-live"><span class="st live">正在办${last ? ' · ' + last : ''}</span></div>` : '');
+}
+function put(id, html, force) {   // 没变就不重画
+  if (!force && S.shownD[id] === html) return false;
+  $(id).innerHTML = html; S.shownD[id] = html; return true;
+}
+function renderDetail() {
+  const i = curItem();
+  ['detail-head', 'detail-context', 'detail-talk', 'detail-bar'].forEach(k => { $(k).hidden = true; });
+  $('detail-blank').hidden = !!i;
+  if (!i) return;
+  const closed = closedTodo(i), seg = segOf(i), d = S.talk.id === (i.talk && i.talk.id) ? S.talk.data : null;
+  $('detail-head').hidden = false;
+  if (document.activeElement?.id !== 'detail-card') put('detail-head', detailHead(i));
+  const box = $(seg === 'talk' ? 'detail-talk' : 'detail-context'), first = S.shownD.box !== seg + i.id;
+  const stick = first || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  box.hidden = false; S.shownD.box = seg + i.id;
+  if (seg === 'context') {
+    if (put('detail-context', contextHtml(i)) && stick || first) { const hit = box.querySelector('.hit'); hit && first ? hit.scrollIntoView({block: 'center'}) : box.scrollTop = box.scrollHeight; }
+    return;
+  }
+  const typing = document.activeElement?.dataset?.ask && box.contains(document.activeElement) ? document.activeElement : null;
+  if (!typing || !d?.asks.some(a => String(a.id) === typing.dataset.ask)) {
+    if (put('detail-talk', d ? eventsHtml(d) : '') && stick || first) box.scrollTop = box.scrollHeight;
+  }
+  $('detail-bar').hidden = false;
+  const busy = i.talk && i.talk.status === 'running', ta = $('talk-text');
+  if (ta.dataset.id !== i.id) { ta.dataset.id = i.id; ta.value = S.said[i.id] || ''; }
+  ta.placeholder = closed ? '说一句，接着办' : i.talk ? '跟它说一句' : '想交代什么写这里，也可以直接去办';
+  $('talk-stop').hidden = !busy;
+  $('talk-send').textContent = closed ? '接着办' : i.talk ? (i.talk.status === 'idle' || busy ? '发给它' : '接着办') : '去办';
+}
+async function fetchDetail() {
+  const i = curItem();
+  if (!i) return;
+  try {
+    if (segOf(i) === 'context') {
+      const r = await api(`/api/items/${enc(i.id)}/msgs`);
+      if (r.msgs && S.item === i.id) S.ctx = {id: i.id, msgs: r.msgs};
+    } else if (i.talk) {
+      const d = await api(`/api/talks/${i.talk.id}`);
+      if (d.events && S.item === i.id) {
+        S.talk = {id: d.id, data: d};
+        const it = S.items.find(x => x.id === i.id), t = {id: d.id, status: d.status, asks: d.asks.length};
+        if (it && JSON.stringify(it.talk) !== JSON.stringify(t)) { it.talk = t; renderTabs(); renderPending(); }
+      }
+    }
+    if (S.item === i.id) renderDetail();
+  } catch (e) { /* 下一轮再拉 */ }
+}
+function openItem(id) {
+  S.box = closedTodo(S.items.find(x => x.id === id)) ? 'done' : 'open';
+  S.item = id; S.tab = 'todos'; if (location.hash !== '#todos') location.hash = 'todos';
+  $('desk').classList.add('open');
+  renderTabs(); renderPending(); renderDetail(); fetchDetail();
+}
+async function openNotice(id) {   // 点系统通知进来：回话跳到那个人的对话，事情跳到那件事
+  post('/api/notices/opened', {item: id});
+  await load();
+  const i = S.items.find(x => x.id === id);
+  if (!i) return;
+  if (i.kind !== 'reply') return openItem(id);
+  S.tab = 'replies'; if (location.hash !== '#replies') location.hash = 'replies';
+  S.rbox = i.replied ? 'done' : 'open';
+  renderTabs(); selectConv(i.replied ? i.id : (i.title || i.id));
+}
+async function goDo(b, i) {
+  const text = S.said[i.id] || '';
+  if (i.talk && i.talk.status === 'running' && !text.trim()) return;
+  if (closedTodo(i) && !text.trim()) { $('talk-text').focus(); return toast('先说一句要接着办什么'); }
+  b.disabled = true;
+  try {
+    const r = await api(`/api/items/${enc(i.id)}/go`, {text});
+    if (!r.ok) return toast(r.error || '没办起来');
+    delete S.said[i.id]; $('talk-text').value = '';
+    if (i.status !== 'open') { i.status = 'open'; i.closed_why = ''; S.box = 'open'; }   // 接着说一句就退回来办
+    S.seg[i.id] = 'talk'; i.talk = {id: r.talk_id, status: 'running', asks: 0};
+    renderPending(); renderDetail(); await fetchDetail(); $('detail-talk').scrollTop = 1e9;
+  } catch (e) { toast('本机服务没开'); }
+  finally { b.disabled = false; }
+}
+async function openFile(b, id) {
+  b.disabled = true;
+  try { const r = await api(`/api/talks/${id}/open`, {path: b.dataset.file}); if (!r.ok) toast(r.error || '没打开'); }
+  catch (e) { toast('本机服务没开'); }
+  finally { b.disabled = false; }
+}
+async function answerAsk(b) {
+  const id = b.dataset.ask, reply = S.said['ask' + id] || '';
+  b.disabled = true;
+  try {
+    const r = await api(`/api/asks/${id}/${b.dataset.askdo}`, {reply});
+    if (!r.ok) toast(r.error || '没成功');
+    delete S.said['ask' + id]; document.activeElement?.blur();
+    await fetchDetail();
+  } catch (e) { toast('本机服务没开'); b.disabled = false; }
+}
+async function renderGrants() {
+  const g = (await api('/api/grants')).grants;
+  $('dlg-grants-list').innerHTML = g.map((x, n) => `${n && g[n - 1].kind === x.kind ? '' : `<h4>${esc(x.kind_label)}</h4>`}
+    <div class="grant" id="grant-${x.id}"><span>${esc(x.label)}</span><button id="grant-${x.id}-drop" class="btn" type="button" data-grant="${x.id}">撤回</button></div>`).join('') || '<p class="meta">还没有</p>';
+}
+async function openGrants() {
+  try { await renderGrants(); $('dlg-grants').showModal(); } catch (e) { toast('本机服务没开'); }
+}
+async function dropGrant(b) {
+  b.disabled = true;
+  try { const r = await api(`/api/grants/${b.dataset.grant}/drop`, {}); toast(r.ok ? '已撤回' : r.error); await renderGrants(); }
+  catch (e) { toast('本机服务没开'); b.disabled = false; }
+}
+function openMerge(i) {
+  S.mergeTo = null; S.cur = i.id;
+  $('dlg-merge-submit').disabled = true;
+  $('dlg-merge-list').innerHTML = todoItems().filter(x => x.id !== i.id).sort((a, b) => (b.person === i.person) - (a.person === i.person)).map(x =>
+    `<button id="merge-${esc(x.id)}" class="todo" type="button" data-mergeto="${esc(x.id)}" aria-selected="false"><span class="todo-name">${esc(x.title)}</span><span class="todo-sub">${esc(x.person)} · ${esc(x.action)}</span></button>`).join('') || '<p class="empty">没有别的事</p>';
+  $('dlg-merge').showModal();
+}
+const SKILL_KEYS = ['title', 'when', 'how', 'rules'];
+function renderSkill() {   // 一件事一份草稿，关掉弹框不丢
+  const s = S.skill[S.skillOf] || {};
+  $('skill-loading').hidden = !s.busy;
+  $('skill-error').hidden = !s.error; $('skill-error').textContent = s.error || '';
+  $('skill-fields').hidden = !s.draft || !!s.busy;
+  $('skill-redo').hidden = !!s.busy || (!s.draft && !s.error);
+  $('skill-save').disabled = !s.draft || !!s.busy;
+  SKILL_KEYS.forEach(k => { $('skill-' + k).setAttribute('aria-invalid', String(s.field === k)); if (s.draft && $('skill-' + k).value !== s.draft[k]) $('skill-' + k).value = s.draft[k]; });
+}
+async function draftSkill(id) {
+  const s = S.skill[id] = {...S.skill[id], busy: true, error: '', field: ''};
+  renderSkill();
+  try {
+    const r = await api(`/api/items/${enc(id)}/skill-draft`, {});
+    if (r.ok) s.draft = r.draft; else s.error = r.error || '没整理出来，再试一次';
+  } catch (e) { s.error = '本机服务没开'; }
+  s.busy = false;
+  if (S.skillOf === id) renderSkill();
+}
+function openSkill(i) {
+  S.skillOf = i.id;
+  const s = S.skill[i.id];
+  if (s) renderSkill();
+  $('dlg-skill').showModal();
+  if (!s || (!s.draft && !s.busy)) draftSkill(i.id);
+}
+async function saveSkill(b) {
+  const id = S.skillOf, s = S.skill[id];
+  b.disabled = true;
+  try {
+    const r = await api(`/api/items/${enc(id)}/skill`, s.draft);
+    if (!r.ok) { s.error = r.error || '没存上'; s.field = r.field || ''; return; }
+    delete S.skill[id];
+    $('dlg-skill').close(); toast('存好了，在「技能」里'); await load();
+  } catch (e) { s.error = '本机服务没开'; }
+  finally { renderSkill(); }
+}
+async function openSource(path, what) {
+  try {
+    const r = await api(path);
+    $('dlg-source-what').textContent = what;
+    $('dlg-source-log').innerHTML = logHtml(r) || '<li class="meta">原话找不到了</li>';
+    $('dlg-source').showModal();
+    $('dlg-source-log').scrollTop = 1e9;
+  } catch (e) { toast('本机服务没开'); }
+}
+function srcHtml(x, path, what) {   // 来源：能看原话的点开看
+  const t = esc(x.source_label || '来源没记下');
+  return x.has_msgs ? `<button class="srcbtn" type="button" data-src="${esc(path)}" data-what="${esc(what)}" id="src-${esc(x.id || x.name)}">${t}</button>` : `<span class="meta">${t}</span>`;
+}
+
+function sameN(b) { return Number(b.examples_n) || (b.item_ids || []).length; }   // 历史草稿技能没有 item_ids，用例子数
+const MEM_TYPE = {feedback: '我的要求', fact: '规则和入口', person: '人'};
+function noteHtml(x) {
+  return [['why', '为什么'], ['how', '怎么用']].filter(([k]) => x[k]).map(([k, t]) => `<div class="note"><span>${t}</span>${esc(x[k])}</div>`).join('');
+}
+function memProp(p, card, acts) {
+  const id = esc(p.id), b = p.body, drop = b.op === 'drop';
+  const head = drop ? b.old : b.type === 'person' ? p.title : b.text;
+  return card(drop ? '删' : b.op === 'edit' ? '改' : '记', `
+    <div class="head"><span class="who">${esc(head)}</span><span class="tag gray">${MEM_TYPE[b.type] || ''}</span></div>
+    ${b.op === 'edit' ? `<div class="note"><span>原来</span><s>${esc(b.old)}</s></div>` : ''}
+    ${noteHtml(b)}
+    <div>${srcHtml(p, `/api/proposals/${enc(p.id)}/msgs`, head)}</div>
+    ${drop ? acts('留着', '删掉') : acts(b.op === 'edit' ? '不改' : '不用记', b.op === 'edit' ? '改' : '记住', `<button id="${id}-edit" class="btn" type="button" data-propedit="${id}">改一下</button>`)}`);
+}
+function propHtml(p) {
+  const id = esc(p.id), b = p.body || {};
+  const acts = (no, yes, mid = '') => `<div class="acts"><button id="${id}-reject" class="btn" type="button" data-act="prop-reject" data-id="${id}">${no}</button>${mid}
+    <button id="${id}-accept" class="btn primary" type="button" data-act="prop-accept" data-id="${id}">${yes}</button></div>`;
+  const card = (mark, inner) => taskCard(id, '', mark, 'prop', inner);
+  if (p.kind === 'rule') return card('规', `
+    <div class="head"><span class="tag rule">新规则</span><span class="who">${esc(b.rule)}</span></div>
+    ${b.why ? `<p class="quote">${esc(b.why)}</p>` : ''}
+    ${acts('不要', `写进「${esc(cardTitle(p.card))}」`)}`);
+  if (p.kind === 'memory') return memProp(p, card, acts);
+  if (p.kind === 'fact') return card('记', `
+    <div class="head"><span class="who">${esc(b.fact)}</span></div>
+    <div>${srcHtml(p, `/api/proposals/${enc(p.id)}/msgs`, b.fact)}</div>
+    ${acts('不用记', '记住', `<button id="${id}-edit" class="btn" type="button" data-propedit="${id}">改一下</button>`)}`);
+  if (p.kind === 'card') return card('技能', `
+    <div class="head"><span class="tag rule">新技能</span><span class="who">${esc(b.title)}</span>${sameN(b) ? `<span class="meta">${sameN(b)} 件同类的活</span>` : ''}</div>
+    <p class="quote">${esc(b.when)}</p>
+    <div class="box">${esc((b.examples || []).join('\n'))}${(b.rules || []).length ? '\n\n规则：\n' + esc(b.rules.join('\n')) : ''}</div>
+    ${acts('不要', '建这个技能')}`);
+  if (p.kind === 'inherit') return card('团', `
+    <div class="head"><span class="tag gray">团队技能</span><span class="who">${esc(p.title)}</span></div>
+    ${acts('不要', '用这个技能')}`);
+  return card('权', `
+    <div class="head"><span class="tag ok">放权</span><span class="who">「${esc(cardTitle(p.card))}」可以自己做了吗？</span></div>
+    <p class="quote">最近 10 次你都原样采纳。升级后内部动作直接做，被你纠正一次就退回需确认。</p>
+    ${S.cards.allow_auto ? '' : '<div class="ask">自动发送总开关还没打开，升级后也要等开关打开才会自己做</div>'}
+    ${acts('再看看', '让它自己做')}`);
+}
+
+function autoState(i) {
+  if (i.status === 'sent' && i.send_status !== 'failed') return 'ok';
+  if (i.status === 'done' && !i.archived) return 'ok';
+  if (i.archived && (i.status === 'unknown' || i.send_status === 'failed')) return 'bad';
+  return '';
+}
+function renderAuto() {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const list = S.items.filter(i => i.auto && autoState(i) && (i.updated_at || 0) * 1000 >= start.getTime());
+  $('auto-done').hidden = !list.length;
+  $('auto-count').textContent = list.length ? '今天 ' + list.length : '';
+  $('auto-list').innerHTML = list.map(i => {
+    const bad = autoState(i) === 'bad', text = firstLine(i.sent_text) || i.action || '';
+    return `<div class="row" id="auto-${esc(i.id)}">${bad ? `<span class="tag bad">${i.send_status === 'failed' ? '没发出' : '没确认'}</span>` : CHECK}
+    <div class="grow"><div>${i.kind === 'todo' ? '办了' : (bad ? '想回' : '回了')}${esc(i.title)}：${esc(text)}</div><div class="meta">${esc(i.time)} · ${i.card ? esc(cardTitle(i.card)) : '未分类'}</div></div>
+    ${bad ? (i.status === 'unknown' ? `<button id="${esc(i.id)}-ack" class="btn ghost" type="button" data-act="done" data-id="${esc(i.id)}">知道了</button>` : '') : (i.send_status === 'corrected' ? '<span class="meta">已记下</span>'
+      : `<button id="${esc(i.id)}-wrong" class="btn ghost" type="button" data-act="wrong" data-id="${esc(i.id)}">做错了</button>`)}
+  </div>`;
+  }).join('') || '<p class="empty">今天还没有</p>';
+}
+
+function dayDiff(due) {   // 今天减到期日的天数；正数表示过期了几天
+  const [y, mo, d] = String(due || '').split('-').map(Number);
+  if (!y) return 0;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return Math.round((today - new Date(y, mo - 1, d)) / 86400000);
+}
+/* ---------- 弹框 ---------- */
+function cardOptions(sel, cur) {
+  sel.innerHTML = '<option value="">未分类</option>' + S.cards.list.map(c => `<option value="${esc(c.name)}">${esc(c.title)}</option>`).join('');
+  sel.value = cur || '';
+}
+function logHtml(i) {
+  return (i.msgs || []).map(m => `<li class="${m.mine ? 'mine' : ''}"><span class="meta">${esc(m.who)} · ${esc(m.time)}</span>${m.image
+    ? `<a href="${esc(m.image)}" target="_blank" rel="noopener"><img src="${esc(m.image)}" alt="图片" loading="lazy"></a>`
+    : `<span class="bubble">${esc(m.text)}</span>`}</li>`).join('');
+}
+async function changeCard(i, card) {
+  if (card === (i.card || '')) return true;
+  const r = await api(`/api/items/${enc(i.id)}/card`, {card});
+  if (!r.ok) toast(r.error || '没改成');
+  return !!r.ok;
+}
+
+async function sendText(b, id, text) {
+  b.disabled = true;
+  try {
+    const r = await api(`/api/items/${enc(id)}/send`, {text});
+    if (r.ok) { delete S.drafts[id]; toast('已发出'); await load(); return true; }
+    toast(r.error || '没发出去');
+    if (r.sent) await load();
+    return false;
+  } catch (e) { toast('本机服务没开'); return false; }
+  finally { b.disabled = false; }
+}
+
+/* 会议：左边每场会，右边整场对话。点一句话就是选中它，写一句要办什么就建成待办 */
+const M = {list: [], sel: null, open: false, data: null, picked: new Set(), shown: {}};
+async function fetchMeetings() {
+  if (S.tab !== 'meetings' || !S.state.meetings) return;
+  try {
+    M.list = (await api('/api/meetings')).meetings || [];
+    if (!M.list.find(m => m.id === M.sel)) { M.sel = M.list[0] ? M.list[0].id : null; M.data = null; M.picked.clear(); }
+    renderMeetings();
+    const id = M.sel;
+    if (!id) return;
+    const r = await api(`/api/meetings/${enc(id)}/msgs`);
+    if (r.msgs && M.sel === id) { M.data = {id, ...r}; renderMeetings(); }
+  } catch (e) { /* 顶上的提示会说本机服务没开 */ }
+}
+function meetDay(t) { const d = new Date(t * 1000); return `${d.getMonth() + 1}月${d.getDate()}日 ${hhmm(t)}`; }
+function meetRow(m) {
+  return `<button id="meeting-${esc(m.id)}" class="conv" type="button" role="option" aria-selected="${m.id === M.sel}" data-meet="${esc(m.id)}">
+    <span class="conv-main"><span class="conv-top"><span class="conv-name">${esc(m.title)}</span>${m.finding ? '<span class="conv-time">正在找</span>' : m.todos ? `<span class="conv-time">${m.todos} 件事</span>` : ''}</span>
+    <span class="conv-where">${esc(meetDay(m.start))} · ${m.minutes} 分钟 · ${m.lines} 句</span></span></button>`;
+}
+function meetHead(m, speakers) {
+  return `<button id="meet-back" class="btn ghost icon" type="button" aria-label="返回">${BACK}</button>
+    <div class="grow"><div class="thread-name">${esc(m.title)}</div><div class="meta">${esc(meetDay(m.start))}</div></div>
+    <select id="meet-me" class="chip-select${m.me ? '' : ' unsorted'}" aria-label="哪个是我"><option value="">哪个是我</option>${speakers.map(s =>
+      `<option value="${esc(s.name)}"${s.name === m.me ? ' selected' : ''}>${esc(s.name)}（${s.lines} 句）</option>`).join('')}</select>
+    ${todosOn() ? `<button id="meet-find" class="btn" type="button"${m.finding ? ' disabled' : ''}>${m.finding ? '正在找…' : '重新找事'}</button>` : ''}`;
+}
+function meetMsgs(msgs) {
+  let who = '', prev = 0;
+  return msgs.map(m => {
+    const head = m.who !== who || m.t - prev > 120; who = m.who; prev = m.t;
+    return `<div class="msg ${m.mine ? 'me' : 'them'}${m.hit ? ' hit' : ''}" data-key="${esc(m.key)}">${head ? `<span class="from">${esc(m.who)} ${esc(m.time)}</span>` : ''}<div class="bubble">${esc(m.text)}</div></div>`;
+  }).join('');
+}
+function renderMeetings() {
+  const m = M.list.find(x => x.id === M.sel), d = M.data && M.data.id === M.sel ? M.data : null;
+  const draw = (id, html) => { if (M.shown[id] !== html) { $(id).innerHTML = html; M.shown[id] = html; return true; } return false; };
+  $('meet').classList.toggle('open', M.open && !!m);
+  draw('meet-list', M.list.map(meetRow).join('') || '<p class="list-empty">还没有会议</p>');
+  $('meet-head').hidden = !d; $('meet-bar').hidden = !d || !todosOn();
+  if (!m || !d) { draw('meet-msgs', ''); return; }
+  draw('meet-head', meetHead(m, d.speakers));
+  const other = M.at !== m.id; M.at = m.id;
+  if (draw('meet-msgs', meetMsgs(d.msgs)) && other) { const h = $('meet-msgs').querySelector('.hit'); if (h) h.scrollIntoView({block: 'center'}); else $('meet-msgs').scrollTop = 0; }
+  const have = new Set(d.msgs.map(x => x.key));
+  [...M.picked].forEach(k => have.has(k) || M.picked.delete(k));
+  renderPicked();
+}
+function renderPicked() {
+  $('meet-msgs').querySelectorAll('.msg').forEach(x => x.classList.toggle('picked', M.picked.has(x.dataset.key)));
+  $('meet-clear').hidden = !M.picked.size; $('meet-clear').textContent = `已选 ${M.picked.size} 句，清掉`;
+  $('meet-add').disabled = !$('meet-text').value.trim();
+}
+function selectMeeting(id) {
+  if (M.sel !== id) { M.sel = id; M.data = null; M.picked.clear(); }
+  M.open = true; renderMeetings(); fetchMeetings();
+}
+function pickLine(el) {
+  if (!todosOn()) return;
+  const k = el.dataset.key; if (!M.picked.delete(k)) M.picked.add(k); renderPicked(); }
+async function meetAct(b, how, body, okText) {
+  b.disabled = true;
+  try {
+    const r = await api(`/api/meetings/${enc(M.sel)}/${how}`, body);
+    toast(r.ok ? okText : r.error);
+    if (r.ok) api('/api/pull', {}).catch(() => {});
+  } catch (e) { toast('本机服务没开'); }
+  b.disabled = false; await fetchMeetings();
+}
+async function addMeetTodo(b) {
+  b.disabled = true;
+  try {
+    const r = await api(`/api/meetings/${enc(M.sel)}/todo`, {text: $('meet-text').value, keys: [...M.picked]});
+    if (!r.ok) return toast(r.error);
+    $('meet-text').value = ''; M.picked.clear();
+    await load(); S.seg[r.id] = 'context'; openItem(r.id); S.open = true;
+  } catch (e) { toast('本机服务没开'); }
+  finally { renderPicked(); }
+}
+
+/* ---------- 人、规则、自动回复、能力、账号 ---------- */
+const AUTO = {off: '自动回复关', shadow: '只记不发', on: '自动回复开'};
+const CAPS = {only: '只管规则里的', todos: '办事情', go: '去办', browser: '浏览器', meetings: '会议', mail: '邮件'};
+const AUTO_LOG = {shadow: '本来会发', sent: '已发出', unknown: '没确认', undelivered: '没送到', failed: '没发出', sending: '发送中'};
+const P = {dirty: {}, rules: null, off: null};
+const caps = () => (S.state.settings && S.state.settings.caps) || {};
+const todosOn = () => !caps().todos || caps().todos.on;
+const goOn = () => !caps().go || caps().go.on;
+function autoTag(m) { return `<span class="autotag ${m}">${AUTO[m] || ''}</span>`; }
+function showErr(id, r) { $(id).hidden = !r; $(id).textContent = r ? r.error || '没成功' : ''; }
+function swap(id, open) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); open(); $(id).showModal(); }   // 不叠弹框
+async function post(path, body) { try { return await api(path, body); } catch (e) { return {ok: false, error: '本机服务没开'}; } }
+function renderWho() {
+  const st = S.state;
+  if (!st.user) return;
+  $('who-name').textContent = st.me; $('who-av').innerHTML = avatar(st.me); document.title = 'me · ' + st.me;
+  $('who-bad').hidden = !(st.last_error || !st.ready);
+  $('setup-hint').hidden = st.ready;
+  document.body.classList.toggle('nogo', !goOn());
+}
+async function fetchHumans() {
+  const d = await api('/api/humans');
+  $('humans-list').innerHTML = d.humans.map(h => `<div class="human" id="human-${esc(h.id)}" data-cur="${h.id === d.me}">
+    <button class="pick" id="human-${esc(h.id)}-open" type="button" data-human="open" data-id="${esc(h.id)}" data-port="${h.port}" data-up="${h.up}" data-off="${h.disabled}">${avatar(h.name)}
+      <span class="grow">${esc(h.name)} ${h.bad ? '<span class="badge bad" style="display:inline-block" title="不正常"></span>' : ''}</span></button>
+    ${h.disabled ? '<span class="autotag">已停用</span>' : !h.up ? '<span class="autotag bad">没启动</span>' : !h.ready ? '<span class="autotag bad">账号没接</span>' : autoTag(h.auto)}
+    ${!h.disabled && h.auto === 'on' ? `<button class="btn" id="human-${esc(h.id)}-stop" type="button" data-human="stop" data-id="${esc(h.id)}">停下</button>` : ''}
+    ${h.disabled || !h.up ? `<button class="btn" id="human-${esc(h.id)}-enable" type="button" data-human="enable" data-id="${esc(h.id)}">启动</button>` : ''}
+    ${h.guest && h.id !== d.me ? `<button class="btn ghost" id="human-${esc(h.id)}-${h.disabled ? 'delete' : 'disable'}" type="button" data-human="${h.disabled ? 'delete' : 'disable'}" data-id="${esc(h.id)}" data-name="${esc(h.name)}">${h.disabled ? '删除' : '停用'}</button>` : ''}
+  </div>`).join('');
+}
+async function openHumans() { try { await fetchHumans(); swap('dlg-humans', () => {}); } catch (e) { toast('本机服务没开'); } }
+async function humanAct(b) {
+  const id = b.dataset.id, how = b.dataset.human;
+  if (how === 'open') {
+    if (id === S.state.user) return $('dlg-humans').close();
+    if (b.dataset.off === 'true' || b.dataset.up !== 'true') return toast('先点启动');
+    location.href = `http://127.0.0.1:${Number(b.dataset.port)}/`; return;
+  }
+  if (how === 'disable' || how === 'delete') {
+    P.off = {id, how};
+    return swap('dlg-human-off', () => {
+      $('dlg-human-off-title').textContent = (how === 'delete' ? '删除' : '停用') + b.dataset.name + '？';
+      $('human-off-text').textContent = how === 'delete' ? '全部数据移到废纸篓。' : '后台停掉，Key 和邮箱授权码删掉，数据留着。';
+      $('human-off-submit').textContent = how === 'delete' ? '删除' : '停用';
+    });
+  }
+  b.disabled = true;
+  const r = how === 'stop' ? await post(`/api/humans/${enc(id)}/auto`, {mode: 'off'}) : await post(`/api/humans/${enc(id)}/enable`, {});
+  toast(r.ok ? (how === 'stop' ? '自动回复停了' : '启动了') : r.error);
+  setTimeout(() => fetchHumans().catch(() => {}), how === 'stop' ? 0 : 1800);
+}
+function gotoHuman(port, n = 0) {   // 刚建好的服务要一两秒才起来
+  fetch(`http://127.0.0.1:${port}/api/state`, {mode: 'no-cors'}).then(() => { location.href = `http://127.0.0.1:${port}/`; })
+    .catch(() => n < 15 ? setTimeout(() => gotoHuman(port, n + 1), 700) : toast('后台还没起来，稍后在列表里点启动'));
+}
+async function openMenu() {
+  const a = await post('/api/account');
+  swap('dlg-menu', () => {
+    $('menu-auto-state').innerHTML = autoTag((S.state.settings || {}).auto || 'off');
+    $('menu-account-state').innerHTML = a.guest ? (a.bff.ok && a.was.ok ? '' : '<span class="autotag bad">没接好</span>') : '';
+    $('menu-account').hidden = !a.guest; $('menu-mail').hidden = !S.state.mail;
+  });
+}
+async function openRules() {
+  let d; try { d = await api('/api/rules'); } catch (e) { return toast('本机服务没开'); }
+  swap('dlg-rules', () => {
+    P.rules = d; showErr('rules-error', null);
+    if (!P.dirty.rules) { $('rules-text').value = d.text; P.base = d.hash; }
+    $('rules-version').hidden = !d.versions.length;
+    $('rules-version').innerHTML = '<option value="">现在的</option>' + d.versions.map(v => `<option value="${v.id}">${new Date(v.at * 1000).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'})}</option>`).join('');
+  });
+}
+async function saveRules() {
+  const b = $('rules-save'); b.disabled = true;
+  const r = await post('/api/rules', {text: $('rules-text').value, base: P.base});
+  b.disabled = false;
+  if (!r.ok) return showErr('rules-error', r);
+  P.dirty.rules = false; $('dlg-rules').close(); toast('规则存好了');
+}
+async function fetchAuto() {
+  const d = await api('/api/auto');
+  document.querySelectorAll('[data-automode]').forEach(x => { const on = x.dataset.automode === d.auto; x.setAttribute('aria-checked', String(on)); x.setAttribute('aria-selected', String(on)); });
+  const why = (S.state.settings || {}).auto_why;
+  if (d.auto === 'off' && why) showErr('auto-error', {error: why});
+  $('auto-log').innerHTML = d.list.map(x => `<div class="auto-row" id="autolog-${x.id}"><div><b>${esc(x.name)}</b> <span class="autotag ${x.status === 'shadow' ? 'shadow' : x.status === 'sent' ? 'on' : 'bad'}">${AUTO_LOG[x.status] || ''}</span> <span class="meta">${hhmm(x.at)} · ${x.channel === 'internal_group' ? '群' : '私聊'}</span></div><div>${esc(x.text)}</div><div class="meta">${esc(x.rule)}</div></div>`).join('') || '<p class="empty">还没有</p>';
+}
+async function openAuto() { try { await load(); swap('dlg-auto', () => showErr('auto-error', null)); await fetchAuto(); } catch (e) { toast('本机服务没开'); } }
+async function setAutoMode(b) {
+  const r = await post('/api/settings/auto', {mode: b.dataset.automode});
+  showErr('auto-error', r.ok ? null : r);
+  if (r.ok) { await load(); await fetchAuto(); }
+}
+function renderCaps() {
+  $('caps-list').innerHTML = Object.entries(CAPS).map(([k, t]) => { const c = caps()[k] || {};
+    return `<label class="cap-row" for="cap-${k}"><input id="cap-${k}" type="checkbox" data-cap="${k}"${c.on ? ' checked' : ''}${c.locked ? ' disabled' : ''}><span class="grow">${t}</span>${c.locked ? `<span class="meta">${esc(c.why)}</span>` : ''}</label>`; }).join('');
+}
+async function setCap(t) {
+  const r = await post('/api/settings/cap', {name: t.dataset.cap, on: t.checked});
+  if (!r.ok) toast(r.error);
+  await load(); renderCaps();
+}
+const okTag = x => x.ok ? '<span class="autotag on">通过</span>' : x.has ? '<span class="autotag bad">没核对</span>' : '<span class="autotag bad">没填</span>';
+async function openAccount() {
+  let a; try { a = await api('/api/account'); } catch (e) { return toast('本机服务没开'); }
+  const fill = () => {
+    $('account-who').textContent = `${a.me} ${a.employee_no}`;
+    $('account-bff-state').innerHTML = okTag(a.bff); $('account-was-state').innerHTML = okTag(a.was);
+    $('account-bff').placeholder = a.bff.has ? '已保存，不改就留空' : ''; $('account-was').placeholder = a.was.has ? '已保存，不改就留空' : '';
+    $('account-test-row').hidden = !(a.bff.ok && a.was.has && !a.was.ok); $('account-confirm').hidden = !a.was.tested;
+    $('account-test').textContent = `用${a.me}的企微发给${a.me}自己`; $('account-confirm').textContent = `${a.me}的企微收到了`;
+  };
+  if ($('dlg-account').open) return fill();
+  swap('dlg-account', () => { fill(); showErr('account-error', null); });
+}
+async function accountDo(b, path, body, busy) {
+  const old = b.textContent; b.disabled = true; b.textContent = busy; showErr('account-error', null);
+  const r = await post(path, body);
+  b.disabled = false; b.textContent = old;
+  if (!r.ok) showErr('account-error', r);
+  return r;
+}
+function bindPeople() {
+  $('menu-rules').onclick = openRules; $('menu-auto').onclick = openAuto; $('menu-account').onclick = () => openAccount();
+  $('menu-caps').onclick = () => swap('dlg-caps', renderCaps);
+  $('menu-mail').onclick = () => { $('dlg-menu').close(); openSettings(); };
+  [['menu-close', 'dlg-menu'], ['humans-close', 'dlg-humans'], ['auto-close', 'dlg-auto'], ['caps-close', 'dlg-caps'], ['rules-cancel', 'dlg-rules'],
+    ['account-cancel', 'dlg-account'], ['human-cancel', 'dlg-human-new'], ['human-off-cancel', 'dlg-human-off']].forEach(([x, d]) => { $(x).onclick = () => $(d).close(); });
+  $('rules-text').oninput = () => { P.dirty.rules = true; };
+  $('rules-version').onchange = e => { const v = P.rules.versions.find(x => x.id === e.target.value); $('rules-text').value = v ? v.text : P.rules.text; P.dirty.rules = !!v; };
+  $('rules-save').onclick = saveRules;
+  $('caps-list').addEventListener('change', e => { if (e.target.dataset.cap) setCap(e.target); });
+  $('human-new').onclick = () => swap('dlg-human-new', () => showErr('human-error', null));
+  $('human-form').onsubmit = async e => {
+    e.preventDefault();
+    const b = $('human-save'); b.disabled = true; b.textContent = '正在建…';
+    const r = await post('/api/humans', {name: $('human-name').value, employee_no: $('human-no').value});
+    b.disabled = false; b.textContent = '新建';
+    if (!r.ok) return showErr('human-error', r);
+    $('human-form').reset(); $('dlg-human-new').close(); toast('建好了，正在打开'); gotoHuman(r.port);
+  };
+  $('human-off-submit').onclick = async () => {
+    const r = await post(`/api/humans/${enc(P.off.id)}/${P.off.how}`, {});
+    toast(r.ok ? '好的' : r.error); openHumans();
+  };
+  $('account-form').onsubmit = async e => {
+    e.preventDefault();
+    const r = await accountDo($('account-save'), '/api/account', {bff: $('account-bff').value, was: $('account-was').value}, '正在核对…');
+    if (r.ok) { $('account-bff').value = $('account-was').value = ''; toast('核对过了'); }
+    await openAccount(); load();
+  };
+  $('account-test').onclick = async e => { const r = await accountDo(e.currentTarget, '/api/account/test', {}, '正在发…'); if (r.ok) { toast('发出了'); openAccount(); } };
+  $('account-confirm').onclick = async e => { const r = await accountDo(e.currentTarget, '/api/account/confirm', {}, '正在记…'); if (r.ok) { $('dlg-account').close(); toast('账号接好了'); load(); } };
+}
+
+/* 邮箱设置：填了一半关掉再开还在；保存成功后才重读 */
+const MAIL_FIELDS = {address: 'mail-address', password: 'mail-password', imap_host: 'mail-imap-host', smtp_host: 'mail-smtp-host', skip_from: 'mail-skip-from'};
+function settingsError(r) {
+  $('settings-error').hidden = !r; $('settings-error').textContent = r ? r.error : '';
+  Object.entries(MAIL_FIELDS).forEach(([k, id]) => $(id).setAttribute('aria-invalid', String(!!r && r.field === k)));
+  if (r && /_host$/.test(r.field || '')) $('settings-servers').open = true;
+}
+async function openSettings() {
+  try {
+    if (!S.mailDirty) {
+      const s = await api('/api/settings/mail');
+      $('mail-enabled').checked = s.enabled; $('mail-address').value = s.address; $('mail-password').value = '';
+      $('mail-password').placeholder = s.has_password ? '已保存，不改就留空' : '';
+      $('mail-skip-from').value = s.skip_from.join('，'); $('mail-imap-host').value = s.imap_host; $('mail-smtp-host').value = s.smtp_host;
+      settingsError(null);
+    }
+    $('dlg-settings').showModal();
+  } catch (e) { toast('本机服务没开'); }
+}
+async function saveSettings(e) {
+  e.preventDefault();
+  const b = $('settings-save'), body = {enabled: $('mail-enabled').checked,
+    skip_from: $('mail-skip-from').value.split(/[,，、]/).map(x => x.trim()).filter(Boolean)};
+  ['address', 'password', 'imap_host', 'smtp_host'].forEach(k => { body[k] = $(MAIL_FIELDS[k]).value; });
+  b.disabled = true; b.textContent = '正在连邮箱…'; settingsError(null);
+  try {
+    let r = await api('/api/settings/mail', body);
+    if (!r.ok) return settingsError(r);
+    S.mailDirty = false;
+    if (body.password) { $('mail-password').value = ''; $('mail-password').placeholder = '已保存，不改就留空'; }
+    if (body.enabled) {
+      r = await api('/api/settings/mail/test', {});
+      if (!r.ok) return settingsError({...r, error: '存好了，但' + r.error});
+      await api('/api/pull', {});
+    }
+    $('dlg-settings').close(); toast(body.enabled ? '邮箱连上了' : '不收邮件了');
+  } catch (err) { settingsError({error: '本机服务没开'}); }
+  finally { b.disabled = false; b.textContent = '保存'; }
+}
+
+function openTodo(i) {
+  S.cur = i.id;
+  const e = S.edits[i.id] || {title: i.title || '', action: i.action || ''};
+  $('todo-edit-title').value = e.title;
+  $('todo-edit-action').value = e.action;
+  cardOptions($('todo-edit-card'), e.card ?? i.card);
+  $('dlg-todo-log').innerHTML = logHtml(i);
+  $('dlg-todo').showModal();
+}
+
+function openReject(i, how) {
+  S.reject = {id: i.id, how}; S.reason = '';
+  document.querySelectorAll('#dlg-reject .reasons button').forEach(x => x.setAttribute('aria-pressed', 'false'));
+  $('dlg-reject-title').textContent = how === 'wrong' ? '哪里做错了？' : '为什么不用这条？';
+  $('dlg-reject-what').textContent = (i.kind === 'todo' ? '待办 · ' : '回复 · ') + i.title;
+  $('dlg-reject-submit').textContent = how === 'wrong' ? '记下' : '驳回';
+  $('dlg-reject').showModal();
+}
+
+function renderCards() {
+  put('cards-pending', cardProps().map(propHtml).join(''));
+  $('cards-errors').innerHTML = S.cards.errors.map(t => `<div class="ask bad">${esc(t)}</div>`).join('');
+  put('cards-list', S.cards.list.map(c => {
+    const r = c.recent || {}, n = (r.adopted || 0) + (r.edited || 0) + (r.rejected || 0) + (r.corrected || 0), on = !!c.auto;
+    return `<div class="cardrow" id="card-${esc(c.name)}"><div class="line">
+      <div class="grow"><div class="who">${esc(c.title)}${c.team ? ` <span class="tag gray" id="card-${esc(c.name)}-team">团队</span>` : ''}</div><div class="meta">最近 ${n} 次：原样 ${r.adopted || 0} · 改了 ${r.edited || 0} · 驳回 ${(r.rejected || 0) + (r.corrected || 0)}</div></div>
+      <span class="pill${on ? ' on' : ''}">${on ? '自己开办' : '开办要你点'}</span>
+      <button id="card-${esc(c.name)}-auto" class="btn${!on && c.upgrade_ready ? ' primary' : ''}" type="button" data-act="auto" data-id="${esc(c.name)}" data-on="${on ? 0 : 1}">${on ? '收回' : '让它自己做'}</button>
+    </div><details><summary>看技能</summary>${(c.tools || []).length ? `<div class="meta" id="card-${esc(c.name)}-tools">能用：${c.tools.map(t => esc(toolName(t[0])) + '（' + ['只读', '内部可撤回', '对外'][t[1]] + '）').join('、')}</div>` : ''}<pre>${esc(c.body)}</pre></details></div>`;
+  }).join('') || '<p class="empty">还没有技能。同一类活出现几次后，这里会提议建技能。</p>');
+  $('cards-unsorted').textContent = S.cards.unsorted ? `还有 ${S.cards.unsorted} 件活没归类` : '';
+}
+function useText(m) {
+  const n = Number(m.uses) || 0;
+  return (n ? `用过 ${n} 次` : '还没用过') + (m.idle >= 7 ? ` · ${m.idle} 天没动静` : '');
+}
+function renderArchive() {
+  $('dlg-archive-list').innerHTML = S.memory.archived.map(m => `<div class="row" id="arch-${esc(m.name)}"><div class="grow"><div>${esc(m.description)}</div><div class="meta">${esc(m.archived)} 归档 · ${esc(m.archived_why)}</div></div>
+    <button id="arch-${esc(m.name)}-restore" class="btn ghost" type="button" data-restore="${esc(m.name)}">恢复</button></div>`).join('') || '<p class="empty">没有归档的</p>';
+}
+async function openVersions() {
+  let r;
+  try { r = await api('/api/memory/versions'); } catch (e) { return toast('本机服务没开'); }
+  const when = t => new Date(t * 1000).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  $('dlg-versions-list').innerHTML = (r.versions || []).map((v, i) => {
+    const id = 'ver-' + esc(v.rev.slice(0, 10));
+    return `<div class="row" id="${id}"><div class="grow"><div>${esc(v.msg)}</div><div class="meta">${when(v.at)} · ${v.files.length} 处</div>
+      <details data-rev="${esc(v.rev)}"><summary>${esc(v.files.map(f => f.what + '：' + f.title).join('；') || '没有改记忆文件')}</summary><pre id="${id}-diff">…</pre></details></div>
+      ${i < (r.versions.length - 1) ? `<button id="${id}-revert" class="btn ghost" type="button" data-revert="${esc(v.rev)}">退回</button>` : ''}</div>`;
+  }).join('') || '<p class="empty">还没有版本，第一次整理记忆后会出现</p>';
+  $('dlg-versions').showModal();
+}
+async function verDiff(d) {
+  const pre = d.querySelector('pre');
+  if (!d.open || pre.dataset.got) return;
+  try { const r = await api(`/api/memory/versions/${d.dataset.rev}`); pre.textContent = r.diff || '（没有文字改动）'; pre.dataset.got = 1; }
+  catch (e) { pre.textContent = '没取到'; }
+}
+async function verRevert(b) {
+  if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = '确定退回'; return; }
+  b.disabled = true;
+  try {
+    const r = await api(`/api/memory/versions/${b.dataset.revert}/revert`, {});
+    if (!r.ok) throw new Error(r.error);
+    toast('退回了'); await load(); return openVersions();
+  } catch (e) { toast(e.message || '没退回'); b.disabled = false; }
+}
+function memRow(m) {
+  const n = esc(m.name);
+  return `<div class="memrow" id="memrow-${n}"><details><summary>${esc(m.description || m.name)}${m.stale ? ' <span class="tag gray">可能过时</span>' : ''}</summary>
+    ${m.text === undefined ? `<pre>${esc(m.body)}</pre>` : noteHtml(m)}</details>${srcHtml(m, `/api/memory/${enc(m.name)}/msgs`, m.description || m.name)}
+    <span class="meta">${useText(m)}</span>
+    <button id="mem-${n}-edit" class="btn ghost" type="button" data-memedit="${n}">编辑</button>
+    <button id="mem-${n}-delete" class="btn ghost" type="button" data-mem="delete" data-name="${n}">删掉</button></div>`;
+}
+function renderMemory(force) {
+  put('memory-pending', facts().map(propHtml).join(''));
+  $('open-archive').hidden = !S.memory.archived.length; $('open-archive').textContent = '归档 ' + S.memory.archived.length;
+  const dr = S.dream, fresh = dr && Date.now() / 1000 - dr.at < 36 * 3600;
+  $('open-versions').textContent = fresh ? (dr.n ? `昨晚整理了 ${dr.n} 处` : '昨晚整理过，没改') : '版本';
+  $('open-versions').classList.toggle('primary', !!(fresh && dr.n));
+  // 15 秒刷新时：数据没变、或者有删除正等着再点一次，就不重绘，免得收起展开的条目、打断确认
+  const groups = [['我的要求', S.memory.asks], ['规则和入口', S.memory.facts], ['人', S.memory.people], ['其他', S.memory.others]];
+  const key = JSON.stringify(groups), box = $('memory-list');
+  if (!force && (key === S.memShown || box.querySelector('[data-armed]'))) return;
+  const opened = new Set([...box.querySelectorAll('details[open]')].map(d => d.parentElement.id));
+  box.innerHTML = groups.filter(([, l]) => l.length)
+    .map(([t, l]) => `<section class="memgroup"><h3>${t}</h3>${l.map(memRow).join('')}</section>`).join('')
+    || '<p class="empty">还没有记忆</p>';
+  opened.forEach(id => { const d = document.getElementById(id); if (d) d.querySelector('details').open = true; });
+  S.memShown = key;
+}
+async function memAction(b) {
+  const name = b.dataset.name;
+  if (!b.dataset.armed) {   // 删除要再点一次确认；不另开弹框
+    b.dataset.armed = '1'; b.textContent = '再点一次删掉';
+    setTimeout(() => { delete b.dataset.armed; b.textContent = '删掉'; }, 3000);
+    return;
+  }
+  delete b.dataset.armed;   // 已经确认了，别挡住删完之后的重绘
+  return simple(b, `/api/memory/${enc(name)}/delete`, '删掉了');
+}
+
+/* 改记忆：人、事实、等别人的事、还没记住的提议共用一个弹框，按类型出字段；没保存的字留着 */
+function noteFields(m, type) {
+  return [['text', '记住的话', m.text || '', 'area', 200], ['why', '为什么', m.why || '', 'area', 200], ['how', '怎么用', m.how || '', 'area', 200], ['type', '归到', type, 'kind', 0]];
+}
+const MEM_FORMS = {
+  person: {title: '改记忆', fields: m => ['部门', '角色', '偏好', '备注'].map(k => [k, k, (m.fields || {})[k] || '', 'input', 60])},
+  fact: {title: '改记忆', fields: m => noteFields(m, m.type)},
+  feedback: {title: '改记忆', fields: m => noteFields(m, m.type)},
+  memory: {title: '改了再记', fields: p => p.body.type === 'person' ? [['角色', '角色', p.body.role || '', 'input', 60], ['备注', '备注', p.body.note || '', 'input', 60]] : noteFields(p.body, p.body.type)},
+  commitment: {title: '等别人', fields: m => [['what', '等什么', m.what || '', 'area', 200], ['due', '期限', m.due || '', 'date', 10]]},
+  proposal: {title: '改了再记', fields: p => [['text', '记住的话', (p.body || {}).fact || '', 'area', 200]]},
+  other: {title: '改记忆', fields: m => [['description', '标题', m.description || '', 'input', 200], ['body', '内容', String(m.body || '').trim(), 'area', 5000]]}};
+function findMemory(name) { return Object.values(S.memory).flat().find(m => m.name === name); }
+function memField([key, label, value, kind, max], draft) {
+  const id = 'memory-edit-' + key, v = esc(draft && key in draft ? draft[key] : value);
+  const el = kind === 'kind' ? `<select id="${id}" data-field="${esc(key)}">${['feedback', 'fact'].map(t => `<option value="${t}"${t === v ? ' selected' : ''}>${MEM_TYPE[t]}</option>`).join('')}</select>` : kind === 'area' ? `<textarea id="${id}" data-field="${esc(key)}" rows="${max > 200 ? 8 : 3}" maxlength="${max}">${v}</textarea>`
+    : `<input id="${id}" data-field="${esc(key)}" type="${kind === 'date' ? 'date' : 'text'}" maxlength="${max}" value="${v}">`;
+  return `<div class="field"><label for="${id}">${esc(label)}</label>${el}</div>`;
+}
+async function openMemory(kind, m, id) {
+  if (!m) { toast('这条已经变了，刷新一下'); return load(); }
+  const f = MEM_FORMS[kind], wait = kind === 'commitment', prop = kind === 'proposal' || kind === 'memory', src = prop ? `/api/proposals/${enc(id)}/msgs` : `/api/memory/${enc(id)}/msgs`;
+  S.mem = {kind, id, prop};
+  $('dlg-memory-title').textContent = f.title;
+  $('dlg-memory-what').textContent = kind === 'person' || wait ? m.who : kind === 'memory' && m.body.type === 'person' ? m.body.text : '';
+  $('dlg-memory-fields').innerHTML = f.fields(m).map(x => memField(x, S.memEdits[id])).join('');
+  $('memory-edit-drop').hidden = $('memory-edit-got').hidden = !wait;
+  $('memory-edit-save').textContent = prop ? '记住' : '保存';
+  $('dlg-memory-src').hidden = !m.has_msgs; $('dlg-memory-src').open = wait;
+  $('dlg-memory-log').innerHTML = '';
+  $('dlg-memory').showModal();
+  if (!m.has_msgs) return;
+  try { const r = await api(src); if (S.mem && S.mem.id === id) { $('dlg-memory-log').innerHTML = logHtml(r); $('dlg-memory-log').scrollTop = 1e9; } } catch (e) { /* 看不到原话不影响改 */ }
+}
+function openMemoryByName(name) {
+  const m = findMemory(name);
+  return openMemory(m && MEM_FORMS[m.type] ? m.type : 'other', m, name);
+}
+function memValues() { return Object.fromEntries([...document.querySelectorAll('#dlg-memory-fields [data-field]')].map(x => [x.dataset.field, x.value])); }
+async function memSubmit(b, path, ok, body) {
+  const id = S.mem.id, r = await simple(b, path, ok, body);
+  if (r && r.ok) { delete S.memEdits[id]; $('dlg-memory').close(); }
+}
+
+async function openReport() {
+  let r = {text: '', at: 0};
+  try { r = await api('/api/report'); } catch (e) { toast('本机服务没开'); }
+  $('dlg-report-text').textContent = r.text || '还没有日报，每天早上 8:30 生成';
+  $('dlg-report-at').textContent = r.at ? hhmm(r.at) + ' 生成' : '';
+  $('dlg-report').showModal();
+}
+
+function toolName(t) { return t === 'Bash' ? '命令' : String(t).replace(/^Bash\((.*)\)$/, '$1').replace(/^mcp__.+?__/, ''); }
+function histRow(id, title, meta, why, label, path, open) {
+  return `<div class="row" id="hist-${esc(id)}"><div class="grow"><div>${esc(title)}</div><div class="meta">${esc(why || meta)}</div></div>
+    ${open ? `<button id="hist-${esc(id)}-open" class="btn ghost" type="button" data-histopen="${esc(id)}">看经过</button>` : ''}
+    ${why ? `<button id="hist-${esc(id)}-reopen" class="btn ghost" type="button" data-reopen="${esc(path)}">退回</button>` : ''}
+    <span class="pill">${esc(label)}</span></div>`;
+}
+function renderHistory() {
+  const pend = new Set(pendingItems().map(i => i.id));
+  const waits = S.memory.closed.filter(c => c.why).map(c => histRow(c.name, c.description, '', c.why, c.status === 'done' ? '等到了' : '不等了', `/api/memory/${enc(c.name)}/reopen`));
+  const items = S.items.filter(i => !pend.has(i.id) && i.source !== 'memory').slice(0, 50).map(i => histRow(i.id, i.title,
+    `${i.kind === 'todo' ? '待办' : '回复'} · ${i.where || ''} · ${i.time}`, ['done', 'dropped'].includes(i.status) ? i.closed_why : '', label(i), `/api/items/${enc(i.id)}/reopen`, closedTodo(i) && todosOn()));
+  $('dlg-history-list').innerHTML = [...waits, ...items].join('') || '<p class="empty">还没有</p>';
+}
+function openHistory() { renderHistory(); $('dlg-history').showModal(); }
+
+/* ---------- 标签和菜单 ---------- */
+function tabFromHash() { const t = location.hash.slice(1); return TABS.includes(t) ? t : 'todos'; }
+function setMenu(open) { $('tools').classList.toggle('open', open); $('more-menu').setAttribute('aria-expanded', String(open)); }
+window.addEventListener('hashchange', () => { S.tab = tabFromHash(); renderTabs(); fetchMeetings(); });
+
+/* ---------- 事件 ---------- */
+document.addEventListener('click', async e => {
+  if (!e.target.closest('#tools, #more-menu')) setMenu(false);
+  const conv = e.target.closest('.conv');
+  if (conv) return conv.dataset.meet ? selectMeeting(conv.dataset.meet) : selectConv(conv.dataset.conv);
+  const line = e.target.closest('#meet-msgs .msg');
+  if (line && !String(getSelection())) return pickLine(line);
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'more-menu') return setMenu(!$('tools').classList.contains('open'));
+  if (b.closest('#tools')) setMenu(false);
+  if (b.dataset.tab) { location.hash = b.dataset.tab; return; }
+  if (b.id === 'meet-back') { M.open = false; $('meet').classList.remove('open'); return; }
+  if (b.id === 'meet-find') return meetAct(b, 'find', {}, '正在找，找到的会进「事情」');
+  if (b.id === 'meet-clear') { M.picked.clear(); return renderPicked(); }
+  if (b.id === 'meet-add') return addMeetTodo(b);
+  if (b.id === 'thread-back') { S.open = false; $('chat').classList.remove('open'); return; }
+  if (b.id === 'sync-now') {
+    try { const r = await api('/api/pull', {}); toast(r.ok ? '正在拉取，稍等一会儿' : (r.error || '没拉成')); } catch (err) { toast('本机服务没开'); }
+    setTimeout(load, 8000); return;
+  }
+  if (b.id === 'sync-toggle') { try { S.state = await api('/api/pause', {}); renderBar(); } catch (err) { toast('本机服务没开'); } return; }
+  if (b.id === 'open-history') return openHistory();
+  if (b.id === 'open-archive') { renderArchive(); return $('dlg-archive').showModal(); }
+  if (b.id === 'open-versions') return openVersions();
+  if (b.dataset.revert) return verRevert(b);
+  if (b.dataset.restore) { await simple(b, `/api/memory/${enc(b.dataset.restore)}/restore`, '恢复了'); return renderArchive(); }
+  if (b.id === 'open-grants') return openGrants();
+  if (b.id === 'open-settings') return openMenu();
+  if (b.id === 'open-humans') return openHumans();
+  if (b.id === 'setup-open') return openAccount();
+  if (b.dataset.human) return humanAct(b);
+  if (b.dataset.automode) return setAutoMode(b);
+  if (b.dataset.grant) return dropGrant(b);
+  if (b.dataset.item) return openItem(b.dataset.item);
+  if (b.id === 'detail-back') { $('desk').classList.remove('open'); return; }
+  if (b.dataset.seg) { S.seg[S.item] = b.dataset.seg; renderDetail(); return fetchDetail(); }
+  if (b.dataset.askdo) return answerAsk(b);
+  if (b.dataset.src) return openSource(b.dataset.src, b.dataset.what);
+  if (b.dataset.mergeto) {
+    S.mergeTo = b.dataset.mergeto; $('dlg-merge-submit').disabled = false;
+    document.querySelectorAll('#dlg-merge-list .todo').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+    return;
+  }
+  if (b.dataset.file && S.talk.data) return openFile(b, S.talk.data.id);
+  if (b.id === 'talk-reveal') return simple(b, `/api/talks/${b.dataset.talk}/reveal`, '已打开');
+  if (b.id === 'open-report') return openReport();
+  if (b.dataset.mem) return memAction(b);
+  if (b.dataset.memedit) {   // 不叠弹框；刚记的那条页面上还没有，先拉一次
+    b.closest('dialog')?.close();
+    if (!findMemory(b.dataset.memedit)) await load();
+    return openMemoryByName(b.dataset.memedit);
+  }
+  if (b.dataset.propedit) { const p = S.proposals.find(x => x.id === b.dataset.propedit); return openMemory(p && p.kind === 'memory' ? 'memory' : 'proposal', p, b.dataset.propedit); }
+  if (b.dataset.histopen) { $('dlg-history').close(); return openItem(b.dataset.histopen); }
+  if (b.dataset.rbox) { S.rbox = b.dataset.rbox; S.sel = null; S.open = false; S.stick = true; $('conv-pane').scrollTop = 0; renderConvs(); renderThread(); return fetchThread(); }
+  if (b.dataset.box) { S.box = b.dataset.box; S.item = null; $('pending').scrollTop = 0; renderPending(); renderDetail(); return fetchDetail(); }
+  if (b.dataset.reopen) {
+    const id = b.closest('#detail-head') && S.item, r = await simple(b, b.dataset.reopen, '退回来了');   // 先记下：退回后会重画
+    return id && r && r.ok ? openItem(id) : renderHistory();
+  }
+  if (REASONS[b.id]) {
+    S.reason = REASONS[b.id];
+    document.querySelectorAll('#dlg-reject .reasons button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    return;
+  }
+  const act = b.dataset.act, id = b.dataset.id;
+  if (!act) return;
+  if (b.closest('#dlg-history') && act === 'wrong') $('dlg-history').close();   // 不叠弹框
+  const it = S.items.find(x => x.id === id);
+  if (!it && !act.startsWith('prop-') && act !== 'auto' && act !== 'split') { toast('这条已经变了，刷新一下'); return load(); }
+  if (act === 'send') {
+    const text = S.drafts[id] ?? it.draft ?? '';
+    if (!text.trim()) return toast('先写一句话');
+    return sendText(b, id, text);
+  }
+  if (act === 'copy') { try { await navigator.clipboard.writeText(S.drafts[id] ?? it.draft ?? ''); toast(`已复制，去${app(it)}里回`); } catch (err) { toast('没复制上，选中文字自己复制一下'); } return; }
+  if (act === 'open-todo') return openTodo(it);
+  if (act === 'open-link') { if (/^https?:\/\//.test(it.link || '')) window.open(it.link, '_blank', 'noopener'); return; }
+  if (act === 'open-buyer') { if (S.cards.buyer_url) window.open(S.cards.buyer_url, '_blank', 'noopener'); return; }
+  if (act === 'reject') return openReject(it, 'drop');
+  if (act === 'wrong') return openReject(it, 'wrong');
+  if (act === 'done') return simple(b, `/api/items/${enc(id)}/done`, '好的');
+  if (act === 'reopen') return simple(b, `/api/items/${enc(id)}/reopen`, '已退回，可以再发');
+  if (act === 'go') return goDo(b, it);
+  if (act === 'open-merge') return openMerge(it);
+  if (act === 'open-skill') return openSkill(it);
+  if (act === 'split') return simple(b, `/api/items/${enc(id)}/split`, '拆开了');
+  if (act === 'prop-accept') {
+    const p = S.proposals.find(x => x.id === id);
+    return simple(b, `/api/proposals/${enc(id)}/accept`, {rule: '已写进技能', card: '新技能建好了', upgrade: '已放权', fact: '记住了', memory: '好的', inherit: '已用上'}[p && p.kind] || '好的');
+  }
+  if (act === 'prop-reject') return simple(b, `/api/proposals/${enc(id)}/reject`, '好的，不再提');
+  if (act === 'auto') { await simple(b, `/api/cards/${enc(id)}/auto`, '已改', {on: b.dataset.on === '1'}); return; }
+  if (act === 'always') { await simple(b, `/api/cards/${enc(it.card)}/auto`, '以后这类直接办', {on: true}); return; }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('tools').classList.contains('open')) setMenu(false); });
+
+/* 对话里的输入框和改挂技能 */
+$('thread-compose').addEventListener('input', e => {
+  const t = e.target;
+  if (t.id !== 'reply-text') return;
+  S.drafts[t.dataset.id] = t.value;
+  const b = $('thread-compose').querySelector('.btn.primary');
+  if (b) b.disabled = !t.value.trim();
+});
+$('thread-compose').addEventListener('keydown', e => {   // ⌘/Ctrl + 回车 = 点主按钮
+  if (e.target.id === 'reply-text' && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+    const b = $('thread-compose').querySelector('.btn.primary');
+    if (b && !b.disabled) b.click();
+  }
+});
+$('thread-head').addEventListener('change', async e => {
+  const t = e.target, i = S.items.find(x => x.id === t.dataset.id);
+  if (t.id !== 'thread-card' || !i) return;
+  t.disabled = true;
+  try { if (await changeCard(i, t.value)) { toast('已改'); await load(); } else t.value = i.card || ''; }
+  catch (err) { toast('本机服务没开'); t.value = i.card || ''; }
+  finally { t.disabled = false; }
+});
+$('thread-msgs').addEventListener('scroll', e => {
+  const b = e.currentTarget; S.stick = b.scrollHeight - b.scrollTop - b.clientHeight < 60;
+});
+$('thread-msgs').addEventListener('load', () => { if (S.stick) $('thread-msgs').scrollTop = 1e9; }, true);   // 图片晚到也贴底
+
+/* 办理对话 */
+$('talk-text').addEventListener('input', e => { S.said[e.target.dataset.id] = e.target.value; });
+$('talk-text').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('talk-send').click(); }
+});
+$('talk-send').onclick = e => { const i = curItem(); if (i) goDo(e.currentTarget, i); };
+$('talk-stop').onclick = e => { const i = curItem(); if (i && i.talk) simple(e.currentTarget, `/api/talks/${i.talk.id}/stop`, '已停下'); };
+$('detail-talk').addEventListener('input', e => { if (e.target.dataset.ask) S.said['ask' + e.target.dataset.ask] = e.target.value; });
+$('detail-talk').addEventListener('toggle', e => {
+  const id = Number(e.target.dataset?.ev);
+  if (id) e.target.open ? S.openEv.add(id) : S.openEv.delete(id);
+}, true);
+$('detail-head').addEventListener('change', async e => {
+  const t = e.target, i = S.items.find(x => x.id === t.dataset.id);
+  if (t.id !== 'detail-card' || !i) return;
+  try { if (await changeCard(i, t.value)) toast('已改'); } catch (err) { toast('本机服务没开'); }
+  t.blur(); S.shownD['detail-head'] = ''; await load();
+});
+$('dlg-merge-cancel').onclick = () => $('dlg-merge').close();
+$('dlg-merge-submit').onclick = async e => {
+  if (!S.mergeTo) return;
+  const into = S.mergeTo, r = await simple(e.currentTarget, `/api/items/${enc(S.cur)}/merge`, '合成一件了', {into});
+  if (r && r.ok) { $('dlg-merge').close(); openItem(into); }
+};
+$('dlg-source-close').onclick = () => $('dlg-source').close();
+SKILL_KEYS.forEach(k => { $('skill-' + k).oninput = e => { const s = S.skill[S.skillOf]; if (s && s.draft) s.draft[k] = e.target.value; }; });
+$('skill-cancel').onclick = () => $('dlg-skill').close();
+$('skill-redo').onclick = () => draftSkill(S.skillOf);
+$('skill-save').onclick = e => saveSkill(e.currentTarget);
+
+['todo-edit-title', 'todo-edit-action'].forEach(k => $(k).addEventListener('input', saveEditDraft));
+$('todo-edit-card').addEventListener('change', saveEditDraft);
+function saveEditDraft() {
+  if (S.cur) S.edits[S.cur] = {title: $('todo-edit-title').value, action: $('todo-edit-action').value, card: $('todo-edit-card').value};
+}
+$('todo-edit-cancel').onclick = () => $('dlg-todo').close();
+$('todo-edit-save').onclick = async e => {
+  const b = e.currentTarget, i = S.items.find(x => x.id === S.cur);
+  if (!i) return $('dlg-todo').close();
+  b.disabled = true;
+  try {
+    if (!(await changeCard(i, $('todo-edit-card').value))) return;
+    const title = $('todo-edit-title').value, action = $('todo-edit-action').value;
+    if (title !== (i.title || '') || action !== (i.action || '')) {
+      const r = await api(`/api/items/${enc(i.id)}/edit`, {title, action});
+      if (!r.ok) return toast(r.error || '没保存上');
+    }
+    delete S.edits[i.id];
+    $('dlg-todo').close(); toast('已保存'); await load();
+  } catch (err) { toast('本机服务没开'); }
+  finally { b.disabled = false; }
+};
+
+$('dlg-reject-cancel').onclick = () => $('dlg-reject').close();
+$('dlg-reject-submit').onclick = async e => {
+  const r = S.reject;
+  if (!r) return;
+  const path = `/api/items/${enc(r.id)}/${r.how}`;
+  const ok = r.how === 'wrong' ? '记下了' : '好的';
+  const res = await simple(e.currentTarget, path, ok, {reason: S.reason});
+  if (res && res.ok) $('dlg-reject').close();
+};
+$('dlg-memory-fields').addEventListener('input', () => { if (S.mem) S.memEdits[S.mem.id] = memValues(); });
+$('memory-edit-cancel').onclick = () => $('dlg-memory').close();
+$('memory-edit-save').onclick = e => S.mem.prop
+  ? memSubmit(e.currentTarget, `/api/proposals/${enc(S.mem.id)}/accept`, '记住了', memValues())
+  : memSubmit(e.currentTarget, `/api/memory/${enc(S.mem.id)}/edit`, '改好了', memValues());
+$('memory-edit-got').onclick = e => memSubmit(e.currentTarget, `/api/memory/${enc(S.mem.id)}/done`, '好的', {});
+$('memory-edit-drop').onclick = e => memSubmit(e.currentTarget, `/api/memory/${enc(S.mem.id)}/drop`, '好的', {});
+$('meet-text').oninput = renderPicked;
+$('meet-head').addEventListener('change', e => { if (e.target.id === 'meet-me') meetAct(e.target, 'me', {speaker: e.target.value}, e.target.value ? '记下了，重新找一遍事' : '没标了，重新找一遍事'); });
+$('settings-form').onsubmit = saveSettings;
+$('settings-form').noValidate = true;
+$('settings-form').addEventListener('input', () => { S.mailDirty = true; });
+bindPeople();
+$('settings-cancel').onclick = () => $('dlg-settings').close();
+$('dlg-archive-close').onclick = () => $('dlg-archive').close();
+$('dlg-versions-close').onclick = () => $('dlg-versions').close();
+$('dlg-versions').addEventListener('toggle', e => { if (e.target.matches('details[data-rev]')) verDiff(e.target); }, true);
+$('dlg-grants-close').onclick = () => $('dlg-grants').close();
+$('dlg-history-close').onclick = () => $('dlg-history').close();
+$('dlg-report-close').onclick = () => $('dlg-report').close();
+$('mem-remember-submit').onclick = async e => {
+  const t = $('mem-remember-text').value.trim();
+  if (!t) return toast('先写一句话');
+  const r = await simple(e.currentTarget, '/api/memory', '记住了', {text: t, type: $('mem-remember-type').value});
+  if (r && r.ok) $('mem-remember-text').value = '';
+};
+$('mem-remember-text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) $('mem-remember-submit').click(); });
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+
+S.tab = tabFromHash();
+renderTabs();
+load();
+setInterval(load, 15000);
+setInterval(() => { const i = curItem(); if (S.tab === 'todos' && i && i.talk && i.talk.status === 'running' && segOf(i) === 'talk') fetchDetail(); }, 1200);
+</script>
+</body>
+</html>

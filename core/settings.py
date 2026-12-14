@@ -1,0 +1,119 @@
+"""每个人的开关（DESIGN Q62），存在 data/settings.json。每次现读：拉取、网页是不同进程，谁改了都马上生效。"""
+import fcntl
+import json
+import os
+import time
+
+AUTO = ("off", "shadow", "on")             # 自动回复：关 / 影子（只记不发）/ 开
+CAPS = ("only", "todos", "go", "browser", "meetings", "mail")
+LOCAL = ("go", "browser", "meetings")      # 用的是这台电脑主人的登录态和录音：借住在这台电脑上的人不能开
+TODOS_OFF = "「办事情」没开，在设置里打开"
+ONLY_WHY = "只管规则里的，不列事情"
+LOCK_WHY = "装到自己电脑后可开"
+
+
+def path(cfg):
+    return cfg.data_dir / "settings.json"
+
+
+def _read(cfg):
+    try:
+        d = json.loads(path(cfg).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None      # 读坏了：一律按最保守的来
+    return d if isinstance(d, dict) else None
+
+
+def load(cfg):
+    raw = _read(cfg)
+    broken = raw is None
+    raw = raw or {}
+    out = {"auto": raw.get("auto") if raw.get("auto") in AUTO else "off",
+           "disabled": raw.get("disabled") is True or broken, "auto_why": str(raw.get("auto_why") or ""),
+           "verified": raw.get("verified") if isinstance(raw.get("verified"), dict) else {},
+           "employee_no": str(raw.get("employee_no") or "")}
+    for k in CAPS:
+        own = k in ("go", "browser") or k in cfg.config_sources
+        default = not broken if k == "todos" else False if k == "only" else own and not cfg.guest and not broken   # 办事情：谁都默认开
+        out[k] = raw[k] if isinstance(raw.get(k), bool) else default
+        if cfg.guest and k in LOCAL:
+            out[k] = False
+    if out["only"]:      # 只管规则里的：别的对话不拟、不列、不出事情
+        out["todos"] = False
+    return out
+
+
+def locked(cfg, k):
+    return bool(lock_why(cfg, k))
+
+
+def lock_why(cfg, k):
+    if cfg.guest and k in LOCAL:
+        return LOCK_WHY
+    return ONLY_WHY if k == "todos" and load(cfg)["only"] else ""
+
+
+def go_block(cfg):
+    """现在不能办的原因；能办返回空串。"""
+    s = load(cfg)
+    return TODOS_OFF if not s["todos"] else "" if s["go"] else "「去办」没开，在设置里打开"
+
+
+def update(cfg, **fields):
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    fd = os.open(cfg.data_dir / ".settings.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        d = {**(_read(cfg) or {}), **fields}
+        p = path(cfg)
+        tmp = p.with_name(f".settings.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.chmod(0o600)
+        os.replace(tmp, p)
+    finally:
+        os.close(fd)
+
+
+def sources(cfg, s=None):
+    """实际启用的来源：会议、邮件按开关，其余照配置。"""
+    s = s or load(cfg)
+    out = [x for x in cfg.config_sources if x not in ("meetings", "mail") or s[x]]
+    return out + [k for k in ("meetings", "mail") if s[k] and k not in out]
+
+
+def ready(cfg, s=None):
+    """能不能拉消息：没停用；借住的人要先核对过账号。"""
+    s = s or load(cfg)
+    return not s["disabled"] and (not cfg.guest or bool(s["verified"].get("bff")))
+
+
+def to_json(cfg):
+    s = load(cfg)
+    return {"auto": s["auto"], "auto_why": s["auto_why"], "disabled": s["disabled"],
+            "caps": {k: {"on": s[k], "locked": locked(cfg, k), "why": lock_why(cfg, k)} for k in CAPS}}
+
+
+def set_auto(cfg, mode, why=""):
+    if mode not in AUTO:
+        return {"ok": False, "error": "请求格式不对"}
+    s = load(cfg)
+    if mode == "on":
+        if cfg.guest and not (s["verified"].get("bff") and s["verified"].get("was")):
+            return {"ok": False, "error": "先在「账号」里核对身份，并给自己发一条测试消息"}
+        if s["auto"] == "off":
+            return {"ok": False, "error": "先影子运行，看过结果再打开"}
+    if mode != "off" and s["disabled"]:
+        return {"ok": False, "error": "已经停用了"}
+    update(cfg, auto=mode, auto_why=why, auto_at=int(time.time()))
+    return {"ok": True}
+
+
+def set_cap(cfg, k, on):
+    if k not in CAPS or not isinstance(on, bool):
+        return {"ok": False, "error": "请求格式不对"}
+    if locked(cfg, k) and on:
+        return {"ok": False, "error": lock_why(cfg, k)}
+    update(cfg, **{k: on})
+    return {"ok": True}

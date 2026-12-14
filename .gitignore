@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+users/*/data/
+users/*/memory/
+users/*/cards/.cards.lock
+users/*/profile.draft.md
+.claude/settings.local.json
+.DS_Store
+users/*/claude/
+# 每个人的东西不进仓库，只留示例
+users/*
+!users/example/
+users/example/data/
+users/example/memory/
+users/example/claude/
+wecom-inbox/
+.claude/
+docs/img/

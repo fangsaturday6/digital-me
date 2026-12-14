@@ -1,0 +1,24 @@
+# 示例用户：照着改，或者用 `python -m core --user <名字> init --me 姓名` 新开一个
+me = "张三"
+at_me = ["@张三"]
+port = 8766
+allow_auto = false
+sources = ["mail"]     # 可选：wecom、mail、meetings、buyer
+creds_files = []       # 额外的凭证文件路径，例如 ["~/.config/me/extra.env"]；密钥本身不写在这里
+
+[wecom]
+archive_url = ""       # 企业微信会话存档网关
+was_base_url = ""      # 发企微的服务
+media_prefix = ""
+ops = { "61" = "internal_direct", "60" = "external_direct", "59" = "internal_group", "62" = "external_group" }
+
+[mail]                 # 授权码在页面「设置」里填
+address = ""
+imap_host = ""
+smtp_host = ""
+
+[notify]
+quiet = "22-8"         # 这段时间不急的提醒先攒着，过了夜里并成一条
+
+[mask]
+extra = []             # 自己加的打码规则（正则）

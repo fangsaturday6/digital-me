@@ -1,0 +1,19 @@
+me = {me}
+at_me = {at_me}
+port = {port}
+guest = {guest}        # true：借住在别人电脑上，去办、浏览器、会议锁住
+allow_auto = false     # 先只出草稿，跑熟了再由本人打开
+sources = ["wecom"]
+creds_files = {creds_files}
+
+[wecom]
+archive_url = "https://claw.ickey.com.cn/api/v1/api-operations/run"
+was_base_url = "https://was-api.ickey.com.cn"
+media_prefix = "https://www.ickey.cn/static-cf/qywechat/conversation_chat/"
+ops = { "61" = "internal_direct", "60" = "external_direct", "59" = "internal_group", "62" = "external_group" }
+
+[notify]
+quiet = "22-8"         # 这段时间不急的提醒先攒着，8 点后并成一条推；急事照推
+
+[mask]
+extra = []             # 每人自己加打码规则
