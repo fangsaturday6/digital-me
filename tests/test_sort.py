@@ -82,6 +82,19 @@ def test_new_task_and_validation(cfg, con):
     assert (it["title"], it["people"], it["conv"], it["status"]) == ("开权限", "申请人钱明远", ZMC, "open")
 
 
+def test_new_task_steers_follow_up_of_just_closed_task_back(cfg, con):
+    """同一会话里刚办完一件，对方接着提改动：先别新建，交回原来那件（重新打开，办理对话带着前因后果）；明说不相干才新建。"""
+    todo(con, conv=ZMC, title="核对角色权限", status="done", closed_why="查完回了钱明远", t=1500)
+    todo(con, "t-old", conv=ZMC, title="很早的事", status="done", closed_why="x", t=1500 - 4 * 86400)
+    add_msg(con, conv=ZMC, sender="钱明远", content="第 3 条改成只要查看权限", t=1900)
+    s, x = ctx(cfg, con)
+    hs = sort.handlers(s, x, db(cfg))
+    text, bad = call(hs, "new_task", title="改角色权限", action="按钱明远说的改", msgs=[1])
+    assert bad and "t1" in text and "attach" in text and "t-old" not in text and not x.created
+    text, bad = call(hs, "new_task", title="另一件事", action="不相干", msgs=[1], unrelated=True)
+    assert not bad and x.created
+
+
 def test_attach_merges_into_not_started_task(cfg, con):
     todo(con)
     add_msg(con, conv=ZMC, sender="钱明远", content="同意", t=1000)

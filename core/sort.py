@@ -25,6 +25,7 @@ PART = "new:"
 CONTEXT = 30          # 给它看这段对话最近多少条（新来的全给）
 OPEN_SHOW = 80        # 开着的事最多列多少
 CLOSED_DAYS = 7
+FOLLOW_DAYS = 3   # 同一会话里这么多天内关掉的事，新消息默认算它的下文
 CLOSED_SHOW = 30
 TIMEOUT = 15 * 60
 HISTORY_MAX = 40
@@ -78,7 +79,8 @@ SYSTEM = """你是{me}的助理，替{me}看新来的消息，决定这些消息
   start 表示建好就马上开办（办事的智能体接手；办的时候要{me}点头的步骤照样会停下来问）。只有{me}放了权的技能才真的开办（资料里每个技能写着），
   其余的程序只建不开，等{me}点「去办」。
 - attach：这些消息属于已有的某件事（补充、催促、改口、审批人回话、说办好了……），交给那件事。那件事在办的，会把消息转给办它的智能体，由它接着判断；
-  还没开办的，并进去，必要时改写标题和要做的事；已经关掉的会重新打开。挂着「还没批」的事，审批人（或转述审批结果的人）明确说同意了，
+  还没开办的，并进去，必要时改写标题和要做的事；已经关掉的会重新打开。对方对刚办完的事有下文（结果有出入、改口、加要求、
+  要接着做下一步），哪怕下一步和原来的做法不同（比如原来只查、现在要改），也交给原来那件：办它的智能体知道前因后果，新建一件就全丢了。挂着「还没批」的事，审批人（或转述审批结果的人）明确说同意了，
   ask 填空串撤掉；放没放权照 new_task 的 start 一样看，能办就 start。
 - close_task：从对话看，某件还没开办的事已经有人办完了或者不用办了，关掉，写清依据。
 - reply：回这个会话。符合{me}写的自动回复规则、你写明依据哪一条的，程序过了保险会直接发出去；其余的成为一条草稿，等{me}看了点发送。
@@ -221,7 +223,8 @@ NEW_TASK = {"type": "object", "properties": {
     "ask": {"type": "string", "description": "这件事要本人先拍板或先确认什么（比如还没批、看不准是不是本人的）；没有就空着"},
     "link": {"type": "string", "description": "对话里和这件事直接相关的网址，原样照抄；没有就空着"},
     "msgs": {"type": "array", "items": {"type": "integer"}, "description": "从哪几条消息看出来的（消息编号）"},
-    "start": {"type": "boolean", "description": "建好就马上开办"}},
+    "start": {"type": "boolean", "description": "建好就马上开办"},
+    "unrelated": {"type": "boolean", "description": "这个会话里刚关掉过一件事、而这件和它不相干时填 true"}},
     "required": ["title", "action", "msgs"]}
 ATTACH = {"type": "object", "properties": {
     "task": {"type": "string", "description": "事情编号"},
@@ -302,6 +305,18 @@ def handlers(sorter, x, db, msg=None, person=None):
         keys = keys_of(a.get("msgs"))
         if not title or not action or not keys:
             return _bad("写上标题、要做什么，msgs 填资料里的消息编号")
+        if a.get("unrelated") is not True:
+            con = db()
+            try:   # 同一会话里刚关掉的事：对方多半是接着它说的，新建会丢掉办它时查到的东西
+                last = con.execute("select id, title from items where conv=? and kind='todo' and status in ('done','dropped') "
+                                   "and coalesce(archived,0)=0 and updated_at>? order by updated_at desc limit 1",
+                                   (x.conv, x.now - FOLLOW_DAYS * 86400)).fetchone()
+            finally:
+                con.close()
+            if last and last["id"] in x.task_ids:
+                return _bad(f"这个会话里刚关掉一件「{last['title']}」（编号 {last['id']}）。对方要是接着那件事说的（结果有出入、改口、"
+                            "加要求、要做下一步，哪怕下一步和原来做法不同），用 attach 交给它：会重新打开，办它的智能体带着之前查到的东西接着办。"
+                            "确实是不相干的另一件事，再调 new_task 并加 unrelated=true。")
         all_cards = _cards(cfg)
         card, hint = sortdb.pick_card(all_cards, a.get("card"), a.get("kind"))
         t = {"title": title, "action": action, "ask": str(a.get("ask") or "").strip(), "people": a.get("people") or "", "same_as": ""}
