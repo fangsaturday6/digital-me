@@ -199,7 +199,7 @@ def list_files(cfg, talk_id, limit=500):
     """这件事文件夹里的成果（跳过 .git、node_modules 这类）。"""
     root, out = talk_dir(cfg, talk_id) / "work", []
     for d, dirs, files in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("node_modules", "来信图片"))
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("node_modules", "来信图片", "来信文件"))
         for f in sorted(files):
             if not f.startswith("."):
                 out.append(os.path.relpath(os.path.join(d, f), root))
@@ -208,8 +208,30 @@ def list_files(cfg, talk_id, limit=500):
     return out
 
 
+def _inbound_file(cfg, content, work):
+    """对方发来的文件：下载后复制进文件夹的「来信文件」，Excel、Word 再放一份文字版。返回写进聊天记录的那段话。"""
+    url = media.media_url(content)
+    name = re.sub(r"[/\\:\x00-\x1f]", "_", media.file_name(content)).lstrip(".") or "文件"
+    p = media.fetch_file(cfg, url) if url else None
+    if not p:
+        return f"[文件 {name}，没下载到，去企微里看]"
+    d = work / "来信文件"
+    d.mkdir(parents=True, exist_ok=True)
+    dest, n = d / name, 1
+    while dest.exists() and dest.read_bytes() != p.read_bytes():   # 同名不同内容：另起一个名字
+        n += 1
+        dest = d / f"{Path(name).stem}（{n}）{Path(name).suffix}"
+    if not dest.exists():
+        shutil.copyfile(p, dest)
+    text = media.to_text(dest)
+    if text is None:
+        return f"[文件：来信文件/{dest.name}]"
+    (d / f"{dest.name}.txt").write_text(text, encoding="utf-8")
+    return f"[文件：来信文件/{dest.name}，文字版 来信文件/{dest.name}.txt]"
+
+
 def _lines(cfg, rows, work):
-    """聊天记录转成文字；图片复制进文件夹让它自己看。"""
+    """聊天记录转成文字；图片、文件复制进文件夹让它自己看。"""
     mx, lines = cfg.mask_extra, []
     d = work / "来信图片"
     n = len(list(d.glob("*"))) if d.is_dir() else 0
@@ -222,6 +244,8 @@ def _lines(cfg, rows, work):
                 d.mkdir(exist_ok=True)
                 shutil.copyfile(media.media_dir(cfg) / name, d / f"{n}.{name.rsplit('.', 1)[1]}")
                 text = f"[图片：来信图片/{n}.{name.rsplit('.', 1)[1]}]"
+        elif m["msg_type"] == "file":
+            text = _inbound_file(cfg, m["content"], work)
         who = '我' if not m['inbound'] else m['sender']
         if m["source"] == "mail" and m["msg_type"] == "text":   # 邮件：带编号和地址，回哪封、发给谁、抄送谁让模型自己定
             who = f"[{mail_conn.letter_code(m['key'])}] " + (f"{who} <{m['sender_no']}>" if m["sender_no"] and m["sender_no"] != who else who)
@@ -652,23 +676,35 @@ class Manager:
         """收这一轮的输出直到结束。返回报错。
         resuming：在恢复停着的那一步。它一有结果就算了结了，清掉标记（中途断了不会再恢复一遍）；
         STALE 秒内一点输出都没有，说明那一步早就做过了（上一轮做到一半被掐断），清掉标记，接着带新话办。"""
-        res = None
+        res, replied, early = None, resuming, False
         try:
             async with asyncio.timeout(TIMEOUT):
                 it = client.receive_response().__aiter__()
                 while True:
                     try:
-                        m = await (asyncio.wait_for(it.__anext__(), STALE) if resuming else it.__anext__())
+                        m = await (asyncio.wait_for(it.__anext__(), STALE) if resuming or early else it.__anext__())
                     except StopAsyncIteration:
                         break
                     except TimeoutError:
+                        if early:   # 提前结的那一轮之后再没动静：就是真结束了
+                            break
                         if not resuming:
                             raise
                         self.log(f"办理 {tid}：停着的那一步早就做过了，接着办")
                         con.execute("update talks set deferred='' where id=?", (tid,))
                         con.commit()
                         return ""
+                    early = False   # 后面有动静了：按正常节奏收
                     self._event(con, tid, m)
+                    if isinstance(m, AssistantMessage) and not m.parent_tool_use_id:
+                        replied = True
+                    if isinstance(m, ResultMessage) and not replied and not m.is_error and m.stop_reason != "tool_deferred":
+                        # 这一轮还一句没说就结束了：是会话里残留的东西（上一轮留下的后台任务通知）先结了一轮。
+                        # 这时断开会把真正这一轮掐掉，所以接着收；STALE 秒没动静才算结束。
+                        self.log(f"办理 {tid}：收到一个不属于这一轮的结束信号，接着等")
+                        res, early = m, True
+                        it = client.receive_response().__aiter__()
+                        continue
                     if resuming and isinstance(m, (UserMessage, ResultMessage)):   # 那一步有结果了（闸门已经按标记判过）
                         resuming = False
                         if not isinstance(m, ResultMessage):
@@ -724,6 +760,7 @@ class Manager:
             con.execute("update talks set home=? where id=?", (home, tid))
             con.commit()
         env = claude_home.env(cfg, llm.child_env(cfg), home)
+        env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"   # 命令跑久了不许自动转后台：遗留的后台任务会在下一轮先结一轮，把那一轮掐掉
         short = {k: v for k, v in env.items() if k != TOKEN_ENV}
         chrome = web_on and self.ready(short)
         self.chrome[tid] = chrome

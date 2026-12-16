@@ -104,3 +104,78 @@ def test_default_download_passes_allow_check(mcfg, monkeypatch):
     monkeypatch.setattr(media, "http_bytes", fake)
     media.fetch_image(mcfg, PREFIX + "r.png")
     assert seen["allow"](PREFIX + "other.png") and not seen["allow"]("https://evil.example/x.png")
+
+
+# ---------- 来信文件（Excel、Word、PDF 这类） ----------
+import io
+import zipfile
+
+
+def xlsx_bytes(rows, sheet="权限"):
+    """最小的 xlsx：一张表，字符串走共享字符串，数字直接写。"""
+    strings, cells = [], []
+    for r, row in enumerate(rows, 1):
+        cs = []
+        for c, v in enumerate(row):
+            ref = f"{chr(65 + c)}{r}"
+            if isinstance(v, str):
+                strings.append(v)
+                cs.append(f'<c r="{ref}" t="s"><v>{len(strings) - 1}</v></c>')
+            else:
+                cs.append(f'<c r="{ref}"><v>{v}</v></c>')
+        cells.append(f'<row r="{r}">{"".join(cs)}</row>')
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    rel = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("xl/workbook.xml", f'<workbook {ns} {rel}><sheets><sheet name="{sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Target="worksheets/sheet1.xml" '
+                   'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/></Relationships>')
+        z.writestr("xl/sharedStrings.xml", f'<sst {ns}>' + "".join(f"<si><t>{s}</t></si>" for s in strings) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData>{"".join(cells)}</sheetData></worksheet>')
+    return b.getvalue()
+
+
+def docx_bytes(paras):
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("word/document.xml", f"<w:document {w}><w:body>"
+                   + "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paras) + "</w:body></w:document>")
+    return b.getvalue()
+
+
+XLSX_URL = PREFIX + "20261216/file/1_ab/%E6%9D%83%E9%99%90%E7%A1%AE%E8%AE%A4.xlsx"
+
+
+def test_fetch_file_keeps_office_files_by_extension_and_magic(mcfg):
+    data = xlsx_bytes([["菜单", "能看"], ["采购订单", 1]])
+    p = media.fetch_file(mcfg, XLSX_URL, http=fake_http(data))
+    assert p == mcfg.data_dir / "media" / name_of(XLSX_URL, "xlsx") and p.read_bytes() == data
+    assert media.local_file(mcfg, XLSX_URL) == p
+    pdf = PREFIX + "a/%E6%8A%A5%E4%BB%B7.pdf"
+    assert media.fetch_file(mcfg, pdf, http=fake_http(b"%PDF-1.7 ...")).suffix == ".pdf"
+
+
+def test_fetch_file_rejects_wrong_magic_unknown_type_and_other_hosts(mcfg):
+    seen = []
+    assert media.fetch_file(mcfg, XLSX_URL, http=fake_http("<html>登录</html>".encode())) is None        # 扩展名对、内容不对
+    assert media.fetch_file(mcfg, PREFIX + "a/run.exe", http=fake_http(b"MZ..", seen)) is None    # 不收的类型：不下载
+    assert media.fetch_file(mcfg, "https://evil.example/a.xlsx", http=fake_http(b"PK\x03\x04", seen)) is None
+    assert media.fetch_file(mcfg, XLSX_URL, http=fake_http(OSError("断网"))) is None
+    assert seen == [] and media.local_file(mcfg, XLSX_URL) is None
+
+
+def test_to_text_reads_xlsx_and_docx(tmp_path):
+    x = tmp_path / "a.xlsx"
+    x.write_bytes(xlsx_bytes([["菜单", "能看"], ["采购订单", 1], ["", "备注"]]))
+    t = media.to_text(x)
+    assert "## 工作表：权限" in t and "菜单\t能看" in t and "采购订单\t1" in t and "\t备注" in t
+    d = tmp_path / "b.docx"
+    d.write_bytes(docx_bytes(["第一段", "第二段"]))
+    assert media.to_text(d) == "第一段\n第二段"
+    bad = tmp_path / "c.xlsx"
+    bad.write_bytes(b"PK\x03\x04" + "坏的".encode())
+    assert media.to_text(bad) is None
+    assert media.to_text(tmp_path / "d.pdf") is None       # PDF 让模型自己读

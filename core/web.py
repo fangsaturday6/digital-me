@@ -62,6 +62,8 @@ def _msg_json(cfg, m):
         name = media.local_name(cfg, media.media_url(m["content"]))   # 只认本地已有的，不在这里下载
         if name:
             d["image"] = "/media/" + name
+    elif m["msg_type"] == "file":
+        d["text"] = f"[文件] {media.file_name(m['content'])}"
     return d
 
 

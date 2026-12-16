@@ -900,3 +900,43 @@ def test_send_cc_outside_company_asks(cfg, cc, want):
 
 def test_say_text_shows_cc():
     assert talk.say_text(SEND, {"text": "好", "to": "a@example.com", "cc": ["b@example.com"]}) == ("好", "a@example.com（抄送 b@example.com）")
+
+
+def test_inbound_file_goes_into_work_folder(cfg, con, monkeypatch):
+    """对方发来的 Excel：下载进这件事的文件夹，转一份文字版，资料里写明路径；模型不用满电脑找文件。"""
+    from core import media
+    from tests.test_media import xlsx_bytes
+    prefix = "https://www.example.com/static-cf/qywechat/conversation_chat/"
+    cfg.wecom["media_prefix"] = prefix
+    url = prefix + "20261216/file/1_ab/%E6%9D%83%E9%99%90%E7%A1%AE%E8%AE%A4.xlsx"
+    monkeypatch.setattr(media, "http_bytes", lambda u, **kw: xlsx_bytes([["菜单", "能看"], ["采购订单", 1]]))
+    add_msg(con, content=url, msg_type="file", t=900)
+    add_msg(con, content="https://evil.example/x.xlsx", msg_type="file", t=950, key="bad")
+    item(con)
+    work = talk.talk_dir(cfg, 7) / "work"
+    p = talk.build_prompt(con, cfg, store.get_item(con, "t1"), work)
+    assert "[文件：来信文件/权限确认.xlsx，文字版 来信文件/权限确认.xlsx.txt]" in p
+    assert (work / "来信文件" / "权限确认.xlsx").read_bytes()[:2] == b"PK"
+    assert "采购订单\t1" in (work / "来信文件" / "权限确认.xlsx.txt").read_text(encoding="utf-8")
+    assert "[文件 x.xlsx，没下载到，去企微里看]" in p
+    assert talk.list_files(cfg, 7) == []   # 来信文件不算这件事的成果
+
+
+def test_stray_result_before_this_turn_does_not_cut_it(cfg, con, monkeypatch):
+    """接着办时会话里残留的后台任务通知先结了一轮（一句话没说就来了结束信号）：不能当成这一轮结束、断开把真正这一轮掐掉。"""
+    monkeypatch.setattr(talk, "STALE", 0.2)
+    item(con)
+    m = mgr(cfg)
+    sc = Script(m, ["S", ("say", "先找找"), ("end",)], [("end",)], [("say", "张三发来清单了，去系统里查"), ("end",)])
+    m.start("t1")
+    drive(m, con)
+    m.start("t1", "张三回了")
+    drive(m, con)
+    t = talk.get(con, 1)
+    says = [e["text"] for e in talk.to_json(con, cfg, 1)["events"] if e["kind"] == "say"]
+    assert t["status"] == "idle" and not t["error"] and says[-1] == "张三发来清单了，去系统里查"
+    assert sc.opts[0].env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
+    sc.turns = [[("end",)], [("hang",)]]   # 提前结束之后再没动静：等一会儿就算结束，不报错
+    m.start("t1", "再看看")
+    drive(m, con)
+    assert talk.get(con, 1)["status"] == "idle" and not talk.get(con, 1)["error"]
