@@ -188,7 +188,9 @@ def _mail_threads(con, now):
     out = {}
     rows = con.execute(
         "select i.id as item_id, m.* from items i join messages m on m.conv=i.conv or m.conv in "
-        "(select conv from item_parts c where c.item_id=i.id) "
+        "(select conv from item_parts c where c.item_id=i.id) or m.conv in "   # 转给它的回复所在的邮件会话也算
+        "(select r.conv from events e join messages r on r.key=json_extract(e.body,'$.msg') "
+        "where e.part='task:'||i.id and e.kind='reply' and not exists(select 1 from meta where k='not-mine:'||r.key||':'||i.id)) "
         "where i.kind='todo' and i.status='open' and exists(select 1 from talks t where t.item_id=i.id) "
         "and m.source='mail' and m.msg_time>?", (now - THREAD_DAYS * 86400,)).fetchall()
     for r in rows:

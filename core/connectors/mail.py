@@ -567,12 +567,12 @@ def letter_code(key):
 
 
 def letter(con, item, code):
-    """这件事（连同并进来的）里编号对得上的那封信；对不上返回 None。"""
+    """这件事（连同并进来的、转给它的回复）里编号对得上的那封信；对不上返回 None。"""
     k = str(code or "").strip().removeprefix("信")
-    if not re.fullmatch(r"[0-9a-f]{6}", k):
+    if not re.fullmatch(r"[0-9a-f]{6,40}", k):   # 写了整串消息编号也认
         return None
-    convs = [item["conv"], *(r["conv"] for r in con.execute(
-        "select conv from item_parts where item_id=?", (item["id"],)))]
+    k = k[:6]
+    convs = store.convs_of(con, item["id"]) or [item["conv"]]
     rows = con.execute(f"select * from messages where source='mail' and substr(key,1,6)=? and conv in ({','.join('?' * len(convs))}) "
                        "order by msg_time desc", (k, *convs)).fetchall()
     return rows[0] if len(rows) == 1 else None

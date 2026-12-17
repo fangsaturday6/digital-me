@@ -389,6 +389,25 @@ def test_talk_reply_all_with_quote(mcfg, con):
     assert mine["conv"] == it["conv"] and "我这边没问题" not in mine["content"] and "我这边没问题" in mine["quoted"]
 
 
+def test_reply_to_letter_routed_from_other_conv(mcfg, con):
+    """事情来自企微私聊，邮件是分拣/等回复转过来的：回信时按编号也要找得到（12-17 实测：领导回「同意」的那封）。"""
+    from core import inbox
+    smtp = FakeSmtp()
+    c, it = thread_item(mcfg, con, smtp)
+    mail_conv = it["conv"]
+    con.execute("update items set conv='p:internal_direct:张三' where id=?", (it["id"],))
+    it = store.get_item(con, it["id"])
+    say = lambda: talk.say(con, mcfg, {"mail": c}, it["id"], "已开通", "li@corp.test", mail={"reply_to": code("<a2@x>")})  # noqa: E731
+    assert "找不到" in say()["error"]
+    a2 = key_of("<a2@x>")
+    inbox.put(con, f"reply:{a2}:{it['id']}", inbox.part_of(it["id"]), "reply", msg=a2, person="李四", via="sort")
+    assert store.convs_of(con, it["id"]) == ["p:internal_direct:张三", mail_conv]
+    assert say()["ok"] and smtp.sent[-1][0]["In-Reply-To"] == "<a2@x>"
+    assert talk.say(con, mcfg, {"mail": c}, it["id"], "x", "li@corp.test", mail={"reply_to": a2})["ok"]   # 整串编号也认
+    con.execute("insert into meta(k,v) values(?,?)", (f"not-mine:{a2}:{it['id']}", "1"))   # 退回去的不算
+    assert "找不到" in say()["error"]
+
+
 def test_talk_mail_choices(mcfg, con):
     smtp = FakeSmtp()
     c, it = thread_item(mcfg, con, smtp)

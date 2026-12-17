@@ -167,6 +167,19 @@ def parts(con, item_id, other_than="", no_meetings=False):
     return [r for r in rows if (not other_than or r["conv"] != other_than) and not (no_meetings and r["source"] == "meetings")]
 
 
+def convs_of(con, item_id):
+    """这件事牵涉的会话：自己的、并进来的、转给它的回复所在的（智能体 not_mine 退回的不算）。
+    分拣或等回复转来的邮件不进 item_parts，不算上的话回信时按编号找不到那封（12-17 实测：领导回「同意」的那封就这样回不上）。"""
+    it = con.execute("select conv from items where id=?", (item_id,)).fetchone()
+    out = [it["conv"]] if it else []
+    out += [r["conv"] for r in con.execute("select conv from item_parts where item_id=?", (item_id,))]
+    out += [r["conv"] for r in con.execute(
+        "select m.conv from events e join messages m on m.key=json_extract(e.body,'$.msg') "
+        "where e.part=? and e.kind='reply' and not exists(select 1 from meta where k='not-mine:'||m.key||':'||?)",
+        (f"task:{item_id}", item_id))]
+    return list(dict.fromkeys(c for c in out if c))
+
+
 def add_part(con, item_id, row, now=None):
     """一件事（或新看出来的一段）并进 item_id。row 带着 items 那几列。"""
     con.execute("insert or replace into item_parts(id,item_id,kind,source,conv,channel,card,hint,title,place,action,"
