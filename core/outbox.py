@@ -119,7 +119,7 @@ class Dispatcher:
         a = json.loads(row["args"] or "{}")
         try:
             r = talk.say(con, self.cfg, self.conns, row["item_id"], a.get("text"), a.get("to") or "",
-                         sleep=self.sleep, mail=a.get("mail"))
+                         sleep=self.sleep, mail=a.get("mail"), files=a.get("files") or ())
         except Exception as e:  # noqa: BLE001  发到一半出了异常：结果不明
             traceback.print_exc()
             r = {"ok": False, "unknown": True, "error": f"重发时出错了（{type(e).__name__}），发出去没有不知道，先别重发"}

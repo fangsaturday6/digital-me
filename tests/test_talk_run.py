@@ -940,3 +940,20 @@ def test_stray_result_before_this_turn_does_not_cut_it(cfg, con, monkeypatch):
     m.start("t1", "再看看")
     drive(m, con)
     assert talk.get(con, 1)["status"] == "idle" and not talk.get(con, 1)["error"]
+
+
+def test_start_with_pasted_files(cfg, con):
+    item(con)
+    m = mgr(cfg)
+    sc = Script(m, ["S", ("end",)], ["S", ("end",)])
+    r = m.start("t1", "看下这张", [("截图-1.png", b"png1"), ("截图-1.png", b"png2")])
+    assert r["ok"]
+    drive(m, con)
+    work = talk.talk_dir(cfg, r["talk_id"]) / "work"
+    assert (work / "本人发的" / "截图-1.png").read_bytes() == b"png1"
+    assert (work / "本人发的" / "截图-1（2）.png").read_bytes() == b"png2"
+    e = talk.to_json(con, cfg, r["talk_id"])["events"][0]
+    assert e["files"] == ["本人发的/截图-1.png", "本人发的/截图-1（2）.png"]
+    assert "[附件：本人发的/截图-1.png]" in sc.prompts[0] and "看下这张" in sc.prompts[0]
+    assert talk.list_files(cfg, r["talk_id"]) == []   # 本人贴的不算成果
+    assert m.start("t1", "", [("a.txt", b"x")])["ok"]   # 只贴附件也能接着说

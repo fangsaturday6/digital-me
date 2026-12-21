@@ -42,7 +42,10 @@ def _when(ts):
 
 
 SEND = {"type": "object", "properties": {
-    "text": {"type": "string", "description": "要发的话，以本人的名义、按本人的说话方式写"},
+    "text": {"type": "string", "description": "要发的话，以本人的名义、按本人的说话方式写；只发附件可以不写"},
+    "files": {"type": "array", "items": {"type": "string"},
+              "description": "附件：这件事文件夹里的文件路径（相对路径，如 发张三/截图.png；本人贴进来的在 本人发的/ 里）。"
+                             "企微里图片（png/jpg/webp）按图片发、其他按文件发，每个不超过 10MB，最多 9 个；邮件放进附件"},
     "to": {"type": "string", "description": "收件人：公司同事姓名（发企微）或邮箱地址（发邮件）；不写 = 发给这件事来源会话里的人（资料里写着是谁，只限企微来的事）"},
     "cc": {"type": "array", "items": {"type": "string"}, "description": "邮件才有：抄送的邮箱地址。回邮件时原来往来的人该知道的就带上"},
     "reply_to": {"type": "string", "description": "邮件才有：接着哪封回，写资料里那封信前面的编号（如 信3fa2c1），会带上原来那串的信头和「Re: 主题」；不写就新起一封"},
@@ -50,8 +53,7 @@ SEND = {"type": "object", "properties": {
     "quote": {"type": "boolean", "description": "邮件才有：回信下面附不附那封原信（像邮箱里点回复那样），不写就附"},
     "await_reply": {"type": "boolean", "description": "要等对方回复（比如等审批、等对方给东西）就写 true；他之后在任何渠道回的话都会转给这件事"},
     "follow_up_hours": {"type": "number", "description": "await_reply 时必填：多少小时没回就提醒你跟进"},
-    "follow_up": {"type": "string", "description": "到点没回要做什么，比如「催一下」「告诉本人」"}},
-    "required": ["text"]}
+    "follow_up": {"type": "string", "description": "到点没回要做什么，比如「催一下」「告诉本人」"}}}
 LATER = {"type": "object", "properties": {
     "hours": {"type": "number", "description": "多少小时后（可以是小数）"},
     "what": {"type": "string", "description": "到点要做什么"}}, "required": ["hours", "what"]}
@@ -71,6 +73,31 @@ PROGRESS = {"type": "object", "properties": {
     "next": {"type": "string", "description": "下一步做什么、等谁"}}, "required": ["status", "result"]}
 
 
+FILES_MAX, FILE_BYTES = 9, 10 * 1024 * 1024
+
+
+def attachments(root, files):
+    """send 的附件换成绝对路径：只能是这件事文件夹里的文件，每个不超过 10MB。不行就返回一句说明。"""
+    from .talk import file_list
+    names = file_list(files)
+    if len(names) > FILES_MAX:
+        return f"一次最多发 {FILES_MAX} 个附件"
+    root, out = root.resolve(), []
+    for n in names:
+        try:
+            p = (root / n).resolve()
+            ok = p.is_relative_to(root) and p.is_file()
+        except (OSError, ValueError, RuntimeError):
+            ok = False
+        if not ok:
+            return f"附件「{n}」不在这件事的文件夹里，写文件夹里的相对路径"
+        size = p.stat().st_size
+        if not 0 < size <= FILE_BYTES:
+            return f"附件「{n}」{'是空的' if not size else '超过 10MB'}，发不了"
+        out.append(p)
+    return out
+
+
 def build(mgr, tid, item_id):
     """这次 run 用的工具：(给 SDK 的服务, {完整工具名: 处理函数})。mgr：talk.Manager；tid：办理对话 id。"""
     from .sort import HISTORY
@@ -82,6 +109,11 @@ def build(mgr, tid, item_id):
     def _send(args):
         from . import talk
         text, to = str(args.get("text") or "").strip(), str(args.get("to") or "").strip()
+        files = attachments(talk.talk_dir(cfg, tid) / "work", args.get("files"))
+        if isinstance(files, str):
+            return _bad(files)
+        if not text and not files:
+            return _bad("写上要发的话，或者要发的附件")
         wait = bool(args.get("await_reply"))
         hours = _hours(args.get("follow_up_hours"))
         if wait and hours is None:
@@ -89,16 +121,16 @@ def build(mgr, tid, item_id):
         con = db()
         try:
             mail = {k: args.get(k) for k in ("cc", "reply_to", "subject", "quote")}
-            r = talk.say(con, cfg, conns, item_id, text, to, mail=mail)
+            r = talk.say(con, cfg, conns, item_id, text, to, mail=mail, files=files)
             now = int(time.time())
             if not r.get("ok") and r.get("retry") and not r.get("unknown"):   # 确定没发出去的临时故障：交给发件箱重发
-                out = outbox.queue(con, item_id, {"text": text, "to": to, "mail": mail, "await_reply": wait,
+                out = outbox.queue(con, item_id, {"text": text, "to": to, "mail": mail, "files": [str(f) for f in files], "await_reply": wait,
                                                   "follow_up_hours": hours, "follow_up": args.get("follow_up")}, r, now)
                 con.commit()
                 return _ok(out)
             status = "sent" if r.get("ok") else "unknown" if r.get("unknown") else "failed"
             con.execute("insert into outbox(item_id,kind,channel,to_name,text,status,error,at) values(?,?,?,?,?,?,?,?)",
-                        (item_id, "reply", r.get("by", ""), r.get("to") or to, text[:2000], status,
+                        (item_id, "reply", r.get("by", ""), r.get("to") or to, (r.get("text") or text)[:2000], status,
                          "" if r.get("ok") else r.get("error", ""), now))
             if not r.get("ok"):
                 con.commit()

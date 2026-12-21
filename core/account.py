@@ -100,7 +100,7 @@ def test_send(cfg, wecom):
     if rd.get("ready") is not True:
         why = DEVICE.get(rd.get("device_status")) or ("企微没登录" if rd.get("wecom_login_status") != "logged_in" else "发送条件还没齐")
         return {"ok": False, "field": "was", "error": why}
-    r = wecom._send(env, {"recipient_employee_no": no}, cfg.me, f"me 测试消息 {time.strftime('%H:%M')}，收到就说明账号接好了")
+    r = wecom._send(env, {"recipient_employee_no": no, "recipient_type": "person"}, cfg.me, f"me 测试消息 {time.strftime('%H:%M')}，收到就说明账号接好了")
     if not r["ok"]:
         return {"ok": False, "field": "was", "error": r["error"]}
     st = r.get("status")

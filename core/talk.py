@@ -116,6 +116,28 @@ def get(con, talk_id):
     return con.execute("select * from talks where id=?", (talk_id,)).fetchone()
 
 
+UPLOAD_DIR = "本人发的"
+
+
+def save_uploads(cfg, talk_id, files):
+    """本人贴进来的文件存进这件事文件夹的「本人发的」，同名另起名字。返回相对路径。"""
+    if not files:
+        return []
+    d = talk_dir(cfg, talk_id) / "work" / UPLOAD_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    out = []
+    for name, data in files:
+        name = re.sub(r"[/\\:\x00-\x1f\x7f]", "_", str(name)).strip().lstrip(".") or "文件"
+        stem, suffix, n = Path(name).stem, Path(name).suffix, 1
+        dest = d / name
+        while dest.exists():
+            n += 1
+            dest = d / f"{stem}（{n}）{suffix}"
+        dest.write_bytes(data)
+        out.append(f"{UPLOAD_DIR}/{dest.name}")
+    return out
+
+
 def add_event(con, talk_id, kind, **body):
     con.execute("insert into talk_events(talk_id,kind,body,at) values(?,?,?,?)",
                 (talk_id, kind, json.dumps(body, ensure_ascii=False), int(time.time())))
@@ -166,8 +188,16 @@ def say_text(tool, inp):
     """这个待同意的动作是不是"发消息"；是就返回 (要发的话, 收件人)，页面上直接显示。"""
     if tool != tools.name("send"):
         return "", ""
-    cc = cc_list(inp.get("cc"))
-    return str(inp.get("text") or ""), str(inp.get("to") or "") + (f"（抄送 {'、'.join(cc)}）" if cc else "")
+    cc, files = cc_list(inp.get("cc")), file_list(inp.get("files"))
+    text = str(inp.get("text") or "") + ("\n" if inp.get("text") and files else "") + "".join(f"[附件：{f}]" for f in files)
+    return text, str(inp.get("to") or "") + (f"（抄送 {'、'.join(cc)}）" if cc else "")
+
+
+def file_list(files):
+    """send 的附件：这件事文件夹里的相对路径，列表或一个字符串。"""
+    if isinstance(files, str):
+        files = [files]
+    return [str(x).strip() for x in (files if isinstance(files, (list, tuple)) else []) if str(x).strip()]
 
 
 def cc_list(cc):
@@ -199,7 +229,7 @@ def list_files(cfg, talk_id, limit=500):
     """这件事文件夹里的成果（跳过 .git、node_modules 这类）。"""
     root, out = talk_dir(cfg, talk_id) / "work", []
     for d, dirs, files in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("node_modules", "来信图片", "来信文件"))
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("node_modules", "来信图片", "来信文件", UPLOAD_DIR))
         for f in sorted(files):
             if not f.startswith("."):
                 out.append(os.path.relpath(os.path.join(d, f), root))
@@ -476,8 +506,9 @@ class Manager:
             asyncio.run_coroutine_threadsafe(client.interrupt(), loop)
 
     # ---------- 页面和 Agent 的入口：只写事件 ----------
-    def start(self, item_id, text=""):
-        """去办：没有对话就新开一个；有就接着说（正在办就打断，带着这句接着办）。"""
+    def start(self, item_id, text="", files=()):
+        """去办：没有对话就新开一个；有就接着说（正在办就打断，带着这句接着办）。
+        files：本人贴进来的 [(文件名, 内容)]，放进这件事文件夹的「本人发的」，话里写上路径让它自己看。"""
         why = settings_mod.go_block(self.cfg)
         if why:
             return {"ok": False, "error": why}
@@ -487,7 +518,8 @@ class Manager:
             if not it:
                 return {"ok": False, "error": "找不到这条"}
             text = str(text or "").strip()[:TEXT_MAX]
-            if it["kind"] != "todo" or not (it["status"] == "open" or self._can_resume(con, it, text)):
+            said = text or ("[附件]" if files else "")   # 只贴了附件也算说了一句
+            if it["kind"] != "todo" or not (it["status"] == "open" or self._can_resume(con, it, said)):
                 return {"ok": False, "error": "这条已经处理过了"}
             if it["source"] in connectors.REGISTRY and it["source"] not in self.cfg.sources:
                 return {"ok": False, "error": "这个来源已经停用了"}
@@ -497,12 +529,12 @@ class Manager:
             with self.lock:
                 t = latest(con, item_id)
                 running = bool(t and t["status"] == "running")
-                if running and not text:
+                if running and not said:
                     return {"ok": False, "error": "它正在办"}
                 now = int(time.time())
                 it = store.get_item(con, item_id)   # 等锁的时候可能刚归到已处理
                 if it["status"] != "open":
-                    if not self._can_resume(con, it, text) or not actions.reopen(con, item_id)["ok"]:
+                    if not self._can_resume(con, it, said) or not actions.reopen(con, item_id)["ok"]:
                         return {"ok": False, "error": "这条已经处理过了"}
                 if t:
                     tid = t["id"]
@@ -510,7 +542,11 @@ class Manager:
                 else:
                     tid = con.execute("insert into talks(item_id,status,created_at,updated_at) values(?,'running',?,?)",
                                       (item_id, now, now)).lastrowid
-                add_event(con, tid, "user", text=mask(text, self.cfg.mask_extra) or ("继续办" if t else "去办"))
+                saved = save_uploads(self.cfg, tid, files)
+                if saved:
+                    text = (text + "\n" if text else "") + "".join(f"[附件：{x}]" for x in saved)
+                add_event(con, tid, "user", text=mask(text, self.cfg.mask_extra) or ("继续办" if t else "去办"),
+                          **({"files": saved} if saved else {}))
                 inbox.put(con, f"ui:{time.time_ns()}", inbox.part_of(item_id), "say" if t else "go", now, text=text)
                 con.commit()
                 if running:
@@ -1045,24 +1081,27 @@ def _human(res):
     return "出错了，说一句就能接着办"
 
 
-def say(con, cfg, conns, item_id, text, to="", sleep=time.sleep, mail=None):
+def say(con, cfg, conns, item_id, text, to="", sleep=time.sleep, mail=None, files=()):
     """办理对话里发一句话。to：同事姓名（企微）、邮箱地址（邮件），空 = 这件事的对方。放不放行由钩子管。
-    mail：邮件才有的 cc、reply_to（回哪封）、subject（新起一封的主题）、quote（带不带原信），都由模型定。"""
+    mail：邮件才有的 cc、reply_to（回哪封）、subject（新起一封的主题）、quote（带不带原信），都由模型定。
+    files：附件的绝对路径（已核对过在这件事文件夹里），企微先发文字再发附件，邮件放进附件。"""
     it = store.get_item(con, item_id)
     text, to = str(text or "").strip(), str(to or "").strip()
+    files = [Path(f) for f in files or ()]
     mail = {k: v for k, v in (mail or {}).items() if v not in (None, "", [])}
-    if not it or not text:
+    if not it or not (text or files):
         return {"ok": False, "error": "没有要发的话" if it else "找不到这条"}
     if "@" not in to and set(mail) - {"quote"}:
         return {"ok": False, "error": "抄送、回哪封、主题只用于邮件，to 写邮箱地址"}
     if "@" in to:
         conn = conns.get("mail")
         r = conn.write(con, it, to, text, cc=cc_list(mail.get("cc")), reply_to=str(mail.get("reply_to") or ""),
-                       subject=str(mail.get("subject") or ""), quote=mail.get("quote", True) is not False) \
+                       subject=str(mail.get("subject") or ""), quote=mail.get("quote", True) is not False,
+                       **({"files": files} if files else {})) \
             if conn else {"ok": False, "error": "没接邮箱，发不了邮件"}
     elif to:
         conn = conns.get("wecom")
-        r = conn.send_to(con, it, to, text) if conn else {"ok": False, "error": "没接企微，发不了"}
+        r = conn.send_to(con, it, to, text, **({"files": files} if files else {})) if conn else {"ok": False, "error": "没接企微，发不了"}
     else:
         conn = conns.get(it["source"])
         if not conn or not conn.talk_say:
@@ -1070,20 +1109,27 @@ def say(con, cfg, conns, item_id, text, to="", sleep=time.sleep, mail=None):
         to = default_to(conns, it)
         if not to:
             return {"ok": False, "error": "这件事来源的会话发不了，写明收件人：同事姓名或邮箱地址"}
-        r = conn.act("send_text", con, {"conv": it["conv"], "channel": it["channel"], "to_name": to}, text)
+        if files and not conn.send_files:
+            return {"ok": False, "error": "这件事来源的会话发不了附件，写明收件人：同事姓名或邮箱地址"}
+        r = conn.act("send_text", con, {"conv": it["conv"], "channel": it["channel"], "to_name": to}, text,
+                     **({"files": files} if files else {}))
     if not r.get("ok"):
         return r
-    st = r.get("status")
-    for _ in range(5):   # 服务收下不等于送到，等几秒看结果
-        if st in ("sent", "success", "failed", "uncertain"):
+    parts = r.get("parts") or [{"ext_id": r.get("ext_id"), "status": r.get("status")}]
+    sts = [x.get("status") for x in parts]
+    for _ in range(5):   # 服务收下不等于送到，等几秒看结果（几段一起看）
+        if all(st in ("sent", "success", "failed", "uncertain") for st in sts):
             break
         sleep(3)
-        st = conn.track(r.get("ext_id")) or st
-    if st == "failed":   # 发送服务明说没送到：确定没发出去，可以重发
+        sts = [st if st in ("sent", "success", "failed", "uncertain") else conn.track(x.get("ext_id")) or st
+               for x, st in zip(parts, sts)]
+    if sts == ["failed"]:   # 发送服务明说没送到：确定没发出去，可以重发
         return {"ok": False, "retry": True, "error": f"没送到{to}"}
-    if st not in ("sent", "success"):
-        return {"ok": False, "unknown": True, "error": f"发给{to}的结果没确认，先别重发，去{conn.app}里看一眼"}
-    return {"ok": True, "to": to, "by": conn.app, "text": text[:600], **({"cc": r["cc"]} if r.get("cc") else {})}
+    if any(st not in ("sent", "success") for st in sts):
+        what = "有一部分没送到或" if len(sts) > 1 else ""
+        return {"ok": False, "unknown": True, "error": f"发给{to}的{what}结果没确认，先别重发，去{conn.app}里看一眼"}
+    shown = text[:600] + "".join(f"[附件：{f.name}]" for f in files)
+    return {"ok": True, "to": to, "by": conn.app, "text": shown, **({"cc": r["cc"]} if r.get("cc") else {})}
 
 
 def note(con, cfg, item_id, type_, text):

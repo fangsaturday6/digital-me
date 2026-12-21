@@ -5,11 +5,13 @@ import re
 import socket
 import sqlite3
 import sys
+import time
 import urllib.error
+from pathlib import Path
 
 from .. import config as config_mod
 from .. import people, store
-from ..http import http_text
+from ..http import http_multipart, http_text
 from .base import RISK_EXTERNAL, RISK_INTERNAL, Connector
 
 QUOTE_RE = re.compile(r"\A这是一条引用/回复消息：\n.*?\n-{6}\n", re.S)
@@ -33,16 +35,31 @@ def not_sent(e):
     return isinstance(e, (ConnectionRefusedError, socket.gaierror)) and not isinstance(e, TimeoutError)
 
 
+def is_image(data):
+    """WAS 图片接口只收 JPEG、PNG、WebP（按内容认），其余一律当文件发。"""
+    return data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n" or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+
+
+def safe_name(name):
+    """WAS 要的文件名：纯文件名、无控制字符和首尾空白，最多 241 字节。"""
+    name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", name).strip() or "文件"
+    while len(name.encode()) > 241:
+        stem, dot, ext = name.rpartition(".")
+        name = (stem[:-1] + dot + ext) if dot and stem else name[:-1]
+    return name
+
+
 class Wecom(Connector):
     name = "wecom"
     actions = ("send_text",)
+    send_files = True
     notes = ("会话存档拿不到\"转发的聊天记录\"。对方说\"看看这个\"\"帮我看下\"却没有附带内容时，多半是转发了记录没拿到："
              "草稿别猜具体是什么事，reply.ask 写\"对方可能转发了聊天记录，存档读不到，先在企微里看一眼\"。")
     facts = ("会话存档拿不到\"转发的聊天记录\"：对方说\"看看这个\"\"帮我看下\"却没有附带内容时，多半是转发了记录、存档里读不到。")
     OVERLAP = 600            # 存档有延迟，每次往回多看 10 分钟
     FIRST_WINDOW = 4 * 3600  # 第一次拉最近 4 小时
 
-    def __init__(self, cfg, http=None, staff=None):
+    def __init__(self, cfg, http=None, staff=None, upload=None):
         self.cfg = cfg
         w = cfg.wecom
         self.ops = {int(k): v for k, v in w["ops"].items()}
@@ -50,6 +67,8 @@ class Wecom(Connector):
         self.archive_url = w["archive_url"]
         self.was_default = w.get("was_base_url", "")
         self.http = http or http_text
+        self.upload = upload or http_multipart
+        self.sleep = time.sleep
         self.staff = staff or self._staff
 
     # ---------- 读 ----------
@@ -279,7 +298,7 @@ class Wecom(Connector):
             people = people if len({x["work_code"] for x in people}) == 1 else []
         return people[0]["work_code"] if len(people) == 1 else ""
 
-    def act(self, action, con, item, text):
+    def act(self, action, con, item, text, files=()):
         if action != "send_text":
             raise ValueError(f"企微不支持动作 {action}")
         to_name = item["to_name"] if "to_name" in item.keys() else None  # 兼容 dict 和 sqlite3.Row
@@ -292,7 +311,7 @@ class Wecom(Connector):
             to_name = self._group_target(con, item["conv"])   # 按群 ID 现查：群可能刚改名，或冒出同名群
             if not to_name:
                 return {"ok": False, "error": "群名对不上或有同名群，没发出去，去企微里回"}
-            return self._send(env, {"recipient_name": to_name, "recipient_type": "group"}, to_name, text)
+            return self._send(env, {"recipient_name": to_name, "recipient_type": "group"}, to_name, text, files)
         row = con.execute("select sender_no from messages where conv=? and inbound=1 and sender_no is not null "
                           "order by msg_time desc limit 1", (item["conv"],)).fetchone()
         try:
@@ -302,9 +321,9 @@ class Wecom(Connector):
             return {"ok": False, "retry": True, "error": "通讯录查不了，没发出去，稍后再试"}
         if not no:
             return {"ok": False, "error": f"没找到{to_name}的工号，没发出去，去企微里回"}
-        return self._send(env, {"recipient_employee_no": no}, to_name, text)
+        return self._send(env, {"recipient_employee_no": no, "recipient_type": "person"}, to_name, text, files)
 
-    def send_to(self, con, item, name, text):
+    def send_to(self, con, item, name, text, files=()):
         """按姓名给公司里的人发。就是这个私聊的对方时用企微账号认人，免得同名认错。"""
         env = config_mod.creds(self.cfg)
         if not env.get("WAS_API_KEY"):
@@ -320,26 +339,75 @@ class Wecom(Connector):
             return {"ok": False, "retry": True, "error": "通讯录查不了，没发出去，稍后再试"}
         if not no:
             return {"ok": False, "error": f"通讯录里没有唯一的「{name}」，没发出去"}
-        return self._send(env, {"recipient_employee_no": no}, name, text)
+        return self._send(env, {"recipient_employee_no": no, "recipient_type": "person"}, name, text, files)
 
-    def _send(self, env, target, to_name, text):
+    def _send(self, env, target, to_name, text, files=()):
+        """先发文字，再一个个发附件（图片走图片接口，其他走文件接口）。中途没发成的，说清前面哪些已经发出去了。"""
+        parts = ([("text", text)] if text else []) + [("file", f) for f in files]
+        ids, done = [], []
+        for n, (kind, x) in enumerate(parts):
+            if n:   # 设备一次只办一条：上一段没办完就发下一段，上一段会被顶掉（12-21 实测文字秒失败）
+                st = self._settle(ids[-1]["ext_id"])
+                if st not in ("sent", "success"):
+                    before = "、".join(done[:-1])
+                    if st == "failed" and not before:   # 第一段就明说没送到：整条都没出去，可以重发
+                        return {"ok": False, "retry": True, "error": f"{done[-1]}没送到{to_name}，后面的也没发"}
+                    head = f"{before}已经发出去了，" if before else ""
+                    if st == "failed":
+                        return {"ok": False, "error": f"{head}{done[-1]}没送到，后面的没发"}
+                    return {"ok": False, "unknown": True, "error": f"{head}{done[-1]}结果没确认，后面的没发，先别重发，去企微里看一眼"}
+                ids[-1]["status"] = st
+            r = self._send_one(env, target, to_name, kind, x)
+            if not r.get("ok"):
+                if done:   # 前面的已经发出去了：不重发，免得重复
+                    sent = "、".join(done)
+                    return {"ok": False, "error": f"{sent}已经发出去了，{r['error']}"}
+                return r
+            ids.append(r)
+            done.append("文字" if kind == "text" else Path(x).name)
+        last = ids[-1]
+        return {"ok": True, "ext_id": last["ext_id"], "status": last.get("status"),
+                **({"parts": [{"ext_id": x["ext_id"], "status": x.get("status")} for x in ids]} if len(ids) > 1 else {})}
+
+    def _settle(self, ext_id, tries=20):
+        """等这一段办完（最多约 40 秒），返回最后的状态。"""
+        st = None
+        for _ in range(tries):
+            st = self.track(ext_id) or st
+            if st in ("sent", "success", "failed", "uncertain"):
+                return st
+            self.sleep(2)
+        return st
+
+    def _send_one(self, env, target, to_name, kind, x):
+        what = "" if kind == "text" else f"「{Path(x).name}」"
+        if kind == "file":
+            try:
+                data = Path(x).read_bytes()
+            except OSError:
+                return {"ok": False, "error": f"{what}读不到了，没发出去"}
         try:
-            r = self._was(env, "POST", "/api/v1/open/messages/text",
-                          {"use_key_owner": True, **target, "text_content": text})
+            if kind == "text":
+                r = self._was(env, "POST", "/api/v1/open/messages/text", {"use_key_owner": True, **target, "text_content": x})
+            else:
+                path = "/api/v1/open/messages/" + ("image" if is_image(data) else "file") + "/upload"
+                base = env.get("WAS_BASE_URL") or self.was_default
+                r = json.loads(self.upload(base + path, {"Authorization": f"Bearer {env['WAS_API_KEY']}", "Accept": "application/json"},
+                                           {"use_key_owner": "true", **target}, safe_name(Path(x).name), data, 120), parse_int=str)
         except Exception as e:  # noqa: BLE001  请求发出去了没有说不准的，不重发
             if not_sent(e):
                 print(f"WAS 连不上：{type(e).__name__}: {e}", file=sys.stderr, flush=True)
-                return {"ok": False, "retry": True, "error": "连不上企微发送服务，没发出去"}
-            return {"ok": False, "unknown": True, "error": "发送结果没确认，先别重发，去企微里看一眼"}
+                return {"ok": False, "retry": True, "error": f"连不上企微发送服务，{what}没发出去"}
+            return {"ok": False, "unknown": True, "error": f"{what}发送结果没确认，先别重发，去企微里看一眼"}
         if not isinstance(r, dict):
-            return {"ok": False, "unknown": True, "error": "发送结果没确认，先别重发，去企微里看一眼"}
+            return {"ok": False, "unknown": True, "error": f"{what}发送结果没确认，先别重发，去企微里看一眼"}
         msg = ((r.get("data") or {}).get("message") or {})
         if r.get("err_code") != "Com:Success" or not msg.get("id"):
             reason = str((r.get("data") or {}).get("reason") or r.get("err_code"))
             print(f"WAS 拒绝发送：{reason}", file=sys.stderr, flush=True)   # 原始报错只进日志，不上页面
             if "recipient employee not found" in reason:
                 return {"ok": False, "error": f"企微发送里没有{to_name}这个人，没发出去，去企微里回"}
-            return {"ok": False, "retry": True, "error": "发送没成功，企微发送服务没收下"}
+            return {"ok": False, "retry": True, "error": f"发送没成功，企微发送服务没收下{what}"}
         return {"ok": True, "ext_id": str(msg["id"]), "status": msg.get("status")}
 
     def notify_self(self, text):
@@ -349,7 +417,7 @@ class Wecom(Connector):
         if not no or not env.get("WAS_API_KEY"):
             return False
         r = self._was(env, "POST", "/api/v1/open/messages/text",
-                      {"use_key_owner": True, "recipient_employee_no": no, "text_content": text})
+                      {"use_key_owner": True, "recipient_employee_no": no, "recipient_type": "person", "text_content": text})
         return isinstance(r, dict) and r.get("err_code") == "Com:Success" and bool(((r.get("data") or {}).get("message") or {}).get("id"))
 
     def track(self, ext_id):

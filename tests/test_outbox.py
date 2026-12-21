@@ -236,3 +236,32 @@ def test_quiet_hours_hold_then_flush(cfg, con):
 def test_quiet_window(cfg, spec, h, quiet):
     cfg.extra["notify"] = {"quiet": spec}
     assert notify.quiet(cfg, at(h)) is quiet
+
+
+# ---------- 附件 ----------
+def test_send_with_files_checks_folder(cfg, con):
+    item(con)
+    w = wecom()
+    got = []
+    w.send_to = lambda con, it, name, text, **kw: got.append(kw.get("files")) or {"ok": True, "ext_id": "9", "status": "sent"}
+    m = mgr(cfg, {"wecom": w})
+    work = talk.talk_dir(cfg, 1) / "work"
+    (work / "发张三").mkdir(parents=True)
+    (work / "发张三" / "图.png").write_bytes(b"x")
+    (work / "空.txt").write_bytes(b"")
+    out = send(m, {"text": "图发你", "to": "张三", "files": ["发张三/图.png"]})
+    assert not out.get("is_error") and got == [[(work / "发张三" / "图.png").resolve()]]
+    assert "[附件：图.png]" in con.execute("select text from outbox order by id desc").fetchone()[0]
+    for bad, why in ((["../../x"], "不在这件事的文件夹里"), (["空.txt"], "是空的"), (["a"] * 10, "最多发 9 个")):
+        out = send(m, {"to": "张三", "files": bad})
+        assert out.get("is_error") and why in out["content"][0]["text"]
+    out = send(m, {"to": "张三"})
+    assert out.get("is_error") and "附件" in out["content"][0]["text"]
+
+
+def test_only_file_to_default_conv_needs_wecom(cfg, con):
+    item(con, source="meetings")
+    (talk.talk_dir(cfg, 1) / "work").mkdir(parents=True)
+    (talk.talk_dir(cfg, 1) / "work" / "a.png").write_bytes(b"x")
+    r = talk.say(con, cfg, {"meetings": wecom()}, "t1", "", files=[talk.talk_dir(cfg, 1) / "work" / "a.png"])
+    assert not r["ok"] and "附件" in r["error"]

@@ -3,6 +3,7 @@ import json
 import os
 import ssl
 import urllib.request
+import uuid
 
 _CA = next((p for p in ("/etc/ssl/cert.pem", "/opt/homebrew/etc/ca-certificates/cert.pem") if os.path.exists(p)), None)
 SSL_CTX = ssl.create_default_context(cafile=_CA) if _CA else ssl.create_default_context()
@@ -11,6 +12,21 @@ SSL_CTX = ssl.create_default_context(cafile=_CA) if _CA else ssl.create_default_
 def http_text(method, url, headers, body=None, timeout=30):
     data = json.dumps(body, ensure_ascii=False).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as r:
+        return r.read().decode()
+
+
+def http_multipart(url, headers, fields, filename, data, timeout=120):
+    """POST 一个 multipart 表单：普通字段 + 一个名为 file 的文件。返回响应文字。"""
+    boundary = uuid.uuid4().hex
+    out = []
+    for k, v in fields.items():
+        out += [f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n".encode(), str(v).encode(), b"\r\n"]
+    quoted = filename.replace("\\", "_").replace('"', "_")
+    out += [f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{quoted}\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n".encode(), data, f"\r\n--{boundary}--\r\n".encode()]
+    req = urllib.request.Request(url, data=b"".join(out), method="POST",
+                                 headers={**headers, "Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as r:
         return r.read().decode()
 

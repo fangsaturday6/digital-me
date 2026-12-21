@@ -94,7 +94,7 @@ def test_send_translates_wecom_id_to_employee_no(cfg, con):
     assert w.act("send_text", con, ITEM, "好的") == {"ok": True, "ext_id": "123", "status": "queued"}
     call = http.calls[0]
     assert call["url"] == "https://was.test/api/v1/open/messages/text"
-    assert call["body"] == {"use_key_owner": True, "recipient_employee_no": "YH001", "text_content": "好的"}
+    assert call["body"] == {"use_key_owner": True, "recipient_employee_no": "YH001", "recipient_type": "person", "text_content": "好的"}
 
 
 def test_send_when_wecom_id_differs_only_in_case(cfg, con):
@@ -181,7 +181,7 @@ def test_notify_self_uses_employee_no(cfg):
     assert Wecom(cfg, http=http).notify_self("日报好了") is True
     c = http.calls[0]
     assert (c["method"], c["url"]) == ("POST", "https://was.test/api/v1/open/messages/text")
-    assert c["body"] == {"use_key_owner": True, "recipient_employee_no": "E007", "text_content": "日报好了"}
+    assert c["body"] == {"use_key_owner": True, "recipient_employee_no": "E007", "recipient_type": "person", "text_content": "日报好了"}
 
 
 def test_notify_self_refuses_without_no_and_reports_failure(cfg):
@@ -318,3 +318,89 @@ def test_name_with_number_or_english_suffix(cfg):
     assert w.employee_no("郑伟", "") == "YH9"
     assert sender(cfg, [person(name="郭晋(Doris)", work_code="YH6")])[0].employee_no("郭晋", "") == "YH6"
     assert sender(cfg, [person(name="郑伟01", work_code="A"), person(name="郑伟02", work_code="B")])[0].employee_no("郑伟", "") == ""
+
+
+# ---------- 附件 ----------
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+
+
+def uploader(replies):
+    calls = []
+
+    def up(url, headers, fields, filename, data, timeout=120):
+        calls.append({"url": url, "fields": fields, "filename": filename, "data": data})
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    return up, calls
+
+
+def test_send_text_then_image_then_file(cfg, con, tmp_path):
+    add_msg(con, sender_no="ZhangSan")
+    (tmp_path / "图.png").write_bytes(PNG)
+    (tmp_path / "报价.xlsx").write_bytes(b"PK\x03\x04xx")
+    up, calls = uploader(['{"err_code":"Com:Success","data":{"message":{"id":124,"status":"queued"}}}',
+                          '{"err_code":"Com:Success","data":{"message":{"id":125,"status":"sent"}}}'])
+    w, http = sender(cfg, [person()])
+    w.upload, w.sleep, tracked = up, lambda s: None, []
+    w.track = lambda i: tracked.append(i) or ("queued" if len(tracked) == 1 else "success")   # 第一段等一轮才办完
+    r = w.act("send_text", con, ITEM, "看图", files=[tmp_path / "图.png", tmp_path / "报价.xlsx"])
+    assert r["ok"] and r["ext_id"] == "125" and [x["ext_id"] for x in r["parts"]] == ["123", "124", "125"]
+    assert tracked == ["123", "123", "124"]   # 上一段办完才发下一段
+    assert http.calls[0]["body"]["text_content"] == "看图"
+    assert calls[0]["url"] == "https://was.test/api/v1/open/messages/image/upload"
+    assert calls[1]["url"] == "https://was.test/api/v1/open/messages/file/upload"
+    assert calls[0]["fields"] == {"use_key_owner": "true", "recipient_employee_no": "YH001", "recipient_type": "person"}
+    assert (calls[0]["filename"], calls[0]["data"]) == ("图.png", PNG)
+
+
+def test_only_file_skips_text(cfg, con, tmp_path):
+    add_msg(con, sender_no="ZhangSan")
+    (tmp_path / "a.png").write_bytes(PNG)
+    up, calls = uploader([SENT])
+    w, http = sender(cfg, [person()])
+    w.upload = up
+    assert w.send_to(con, {"source": "wecom", "channel": "internal_direct", "conv": ITEM["conv"]}, "张三", "",
+                     files=[tmp_path / "a.png"]) == {"ok": True, "ext_id": "123", "status": "queued"}
+    assert http.calls == [] and len(calls) == 1
+
+
+def test_file_failure_after_text_does_not_ask_retry(cfg, con, tmp_path):
+    add_msg(con, sender_no="ZhangSan")
+    (tmp_path / "a.png").write_bytes(PNG)
+    up, _ = uploader(['{"err_code":"Bad"}'])
+    w, _ = sender(cfg, [person()])
+    w.upload, w.track = up, lambda i: "sent"
+    r = w.act("send_text", con, ITEM, "看图", files=[tmp_path / "a.png"])
+    assert not r["ok"] and not r.get("retry") and r["error"].startswith("文字已经发出去了") and "a.png" in r["error"]
+
+
+def test_missing_file_not_sent(cfg, con, tmp_path):
+    add_msg(con, sender_no="ZhangSan")
+    w, http = sender(cfg, [person()])
+    w.upload, _ = uploader([])
+    r = w.act("send_text", con, ITEM, "", files=[tmp_path / "没有.png"])
+    assert r == {"ok": False, "error": "「没有.png」读不到了，没发出去"} and http.calls == []
+
+
+def test_is_image_and_safe_name():
+    from core.connectors.wecom import is_image, safe_name
+    assert is_image(PNG) and is_image(b"\xff\xd8\xff\xe0") and is_image(b"RIFF\0\0\0\0WEBPVP8")
+    assert not is_image(b"GIF89a") and not is_image(b"%PDF")
+    assert safe_name("a\nb.png") == "a_b.png" and len(safe_name("长" * 200 + ".png").encode()) <= 241
+    assert safe_name("长" * 200 + ".png").endswith(".png")
+
+
+def test_first_part_failed_stops_and_can_retry(cfg, con, tmp_path):
+    add_msg(con, sender_no="ZhangSan")
+    (tmp_path / "a.png").write_bytes(PNG)
+    up, calls = uploader([])
+    w, _ = sender(cfg, [person()])
+    w.upload, w.track = up, lambda i: "failed"
+    r = w.act("send_text", con, ITEM, "看图", files=[tmp_path / "a.png"])
+    assert r["ok"] is False and r["retry"] and calls == []
+    w.track = lambda i: None   # 一直查不到：结果不明，不重发
+    w.sleep = lambda s: None
+    r = w.act("send_text", con, ITEM, "看图", files=[tmp_path / "a.png"])
+    assert r["unknown"] and calls == []

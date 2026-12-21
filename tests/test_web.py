@@ -682,3 +682,26 @@ def test_state_hands_notices_to_workbench(server, cfg, con):
     assert notify.send(cfg, "要你拍板", "张三：发不发", con=con, item="r1", runner=lambda *a, **k: 1 / 0, kind="ask") is True
     n = call(base, "/api/state?client=1")[1]["notices"]
     assert [(x["title"], x["item_id"]) for x in n] == [("要你拍板", "r1")]
+
+
+def test_go_uploads_parsing():
+    import base64
+    ok = base64.b64encode(b"png").decode()
+    assert web.uploads(None) == [] and web.uploads([{"name": "a.png", "data": ok}]) == [("a.png", b"png")]
+    assert web.uploads("x") is None and web.uploads([{"name": "a", "data": "@@"}]) is None
+    assert "最多" in web.uploads([{"name": "a", "data": ok}] * 10)
+    assert "空" in web.uploads([{"name": "a", "data": ""}])
+
+
+def test_go_with_files_passes_to_talks(server, monkeypatch):
+    import base64
+    base, app = server
+    got = []
+    monkeypatch.setattr(app.talks, "start", lambda item_id, text, files=None: got.append((item_id, text, files)) or {"ok": True, "talk_id": 1})
+    big = base64.b64encode(b"x" * (2 * 1024 * 1024)).decode()   # 超过普通接口的 1MB，去办允许
+    st, r = call(base, "/api/items/t1/go", {"text": "看图", "files": [{"name": "a.png", "data": big}]})
+    assert st == 200 and r["ok"] and got[0][:2] == ("t1", "看图") and got[0][2][0][0] == "a.png"
+    st, r = call(base, "/api/items/t1/go", {"text": "x"})
+    assert st == 200 and got[1] == ("t1", "x", None)
+    st, r = call(base, "/api/items/t1/go", {"files": [{"name": "a", "data": "@@"}]})
+    assert st == 400

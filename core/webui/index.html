@@ -189,6 +189,15 @@ main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;backgrou
 .talkbar{flex:none;display:flex;gap:8px;padding:12px 20px 14px;background:var(--surface);border-top:1px solid var(--line)}
 .talkbar textarea{flex:1;min-width:0;height:40px;min-height:40px;max-height:30vh}
 .talkbar .btn{height:40px}
+.talkbar{flex-wrap:wrap}.talkbar.drop{outline:2px dashed var(--accent);outline-offset:-6px}
+.talk-files{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px}
+.tfile{display:flex;align-items:center;gap:6px;max-width:240px;height:36px;padding:0 4px 0 6px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:13px}
+.tfile img{width:28px;height:28px;object-fit:cover;border-radius:4px}
+.tfile span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tfile button{all:unset;cursor:pointer;width:22px;height:22px;text-align:center;line-height:22px;border-radius:6px;color:var(--muted)}
+.tfile button:hover{background:var(--line)}
+.attach{width:40px;padding:0;font-size:18px}
+.ev.user-files{align-self:flex-end;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin:-4px 0 8px}
 .blank{flex:1;display:flex;align-items:center;justify-content:center;color:var(--faint)}
 .page{overflow:auto;background:var(--bg)}
 .sheet{max-width:860px;margin:0 auto;padding:24px 24px 56px;display:flex;flex-direction:column;gap:16px}
@@ -361,6 +370,9 @@ details pre{white-space:pre-wrap;background:var(--soft);border-radius:10px;paddi
         <div id="detail-context" class="pane" hidden></div>
         <div id="detail-talk" class="pane" hidden></div>
         <div id="detail-bar" class="talkbar" hidden>
+          <div id="talk-files" class="talk-files" aria-label="要带的附件" hidden></div>
+          <button id="talk-attach" class="btn attach" type="button" aria-label="加图片或文件" title="加图片或文件（也可以直接粘贴、拖进来）">＋</button>
+          <input id="talk-file-input" type="file" multiple hidden>
           <textarea id="talk-text" rows="1" aria-label="跟它说一句"></textarea>
           <button id="talk-stop" class="btn" type="button">停下</button>
           <button id="talk-send" class="btn primary" type="button">去办</button>
@@ -583,7 +595,7 @@ details pre{white-space:pre-wrap;background:var(--soft);border-radius:10px;paddi
 const S = {items: [], state: {}, proposals: [], memory: {people: [], commitments: [], closed: [], asks: [], facts: [], others: [], archived: []}, mem: null, memEdits: {}, memShown: '',
   cards: {list: [], errors: [], unsorted: 0, allow_auto: false, buyer_url: ''},
   drafts: {}, edits: {}, cur: null, reject: null, reason: '',
-  item: null, seg: {}, said: {}, talk: {id: null, data: null}, ctx: {id: null, msgs: null}, shownD: {}, openEv: new Set(), mergeTo: null, skill: {}, skillOf: null, box: 'open', rbox: 'open',
+  item: null, seg: {}, said: {}, files: {}, talk: {id: null, data: null}, ctx: {id: null, msgs: null}, shownD: {}, openEv: new Set(), mergeTo: null, skill: {}, skillOf: null, box: 'open', rbox: 'open',
   tab: 'todos', sel: null, open: false, thread: {id: null, msgs: null}, shown: {head: '', msgs: '', compose: ''}, stick: true};
 const REASONS = {'reject-not-mine': '不是我的事', 'reject-done': '已经办了', 'reject-misread': '理解错了', 'reject-no-reply': '不用回'};
 const LABEL = {open: '待处理', sending: '发送中', sent: '已发出', unknown: '结果未确认', done: '办完了', dropped: '不办了'};
@@ -1032,7 +1044,7 @@ function eventsHtml(d) {
   const say = e => (e.text ? `<div class="ev say" id="ev-${e.id}">${md(e.text, {find, id: 'ev-' + e.id, n: 0})}</div>` : '') + memsHtml(e.mem, 'ev-' + e.id);
   d.events.forEach(e => {
     const o = outs[e.ref];
-    if (e.kind === 'user') { last = ''; show(`<div class="ev user">${esc(e.text)}</div>`); }
+    if (e.kind === 'user') { last = ''; show(userHtml(e)); }
     else if (e.kind === 'say') passing.has(e.id) ? hide(e, say(e)) : show(say(e));
     else if (e.kind === 'note') show(`<div class="ev note">${esc(e.text)}</div>`);
     else if (e.kind === 'ask') { if (e.ask) e.ask.status === 'approved' ? hide(e, askHtml(e.ask)) : show(askHtml(e.ask)); }
@@ -1070,7 +1082,7 @@ function renderDetail() {
   }
   $('detail-bar').hidden = false;
   const busy = i.talk && i.talk.status === 'running', ta = $('talk-text');
-  if (ta.dataset.id !== i.id) { ta.dataset.id = i.id; ta.value = S.said[i.id] || ''; }
+  if (ta.dataset.id !== i.id) { ta.dataset.id = i.id; ta.value = S.said[i.id] || ''; renderTalkFiles(); }
   ta.placeholder = closed ? '说一句，接着办' : i.talk ? '跟它说一句' : '想交代什么写这里，也可以直接去办';
   $('talk-stop').hidden = !busy;
   $('talk-send').textContent = closed ? '接着办' : i.talk ? (i.talk.status === 'idle' || busy ? '发给它' : '接着办') : '去办';
@@ -1109,15 +1121,48 @@ async function openNotice(id) {   // 点系统通知进来：回话跳到那个�
   S.rbox = i.replied ? 'done' : 'open';
   renderTabs(); selectConv(i.replied ? i.id : (i.title || i.id));
 }
+function userHtml(e) {   // 本人说的话；带的附件去掉文字里的标记，单独一排，点了打开
+  const files = e.files || [], text = files.length ? e.text.replace(/\n?(\[附件：[^\]]*\])+$/, '') : e.text;
+  return (text ? `<div class="ev user">${esc(text)}</div>` : '') + (files.length ? `<div class="ev user-files">${files.map((f, n) =>
+    `<button id="ev-${e.id}-file-${n}" class="filelink" type="button" data-file="${esc(f)}">${esc(f.split('/').pop())}</button>`).join('')}</div>` : '');
+}
+const FILE_MAX = 10 * 1024 * 1024, FILES_MAX = 9;
+function renderTalkFiles() {
+  const id = $('talk-text').dataset.id, fs = S.files[id] || [];
+  $('talk-files').hidden = !fs.length;
+  $('talk-files').innerHTML = fs.map((f, n) => `<div class="tfile" id="talk-file-${n}" title="${esc(f.name)}">${f.url ? `<img src="${f.url}" alt="">` : ''}<span>${esc(f.name)}</span><button id="talk-file-${n}-drop" type="button" data-unfile="${n}" aria-label="去掉 ${esc(f.name)}">×</button></div>`).join('');
+}
+function addTalkFiles(list) {   // 粘贴、拖进来、点＋选的文件，先挂在输入框上，跟着下一句一起发
+  const id = $('talk-text').dataset.id;
+  if (!id || !list.length) return;
+  const fs = S.files[id] = S.files[id] || [];
+  for (const f of list) {
+    if (fs.length >= FILES_MAX) { toast(`一次最多带 ${FILES_MAX} 个`); break; }
+    if (!f.size || f.size > FILE_MAX) { toast(`「${f.name}」${f.size ? '超过 10MB' : '是空的'}，带不了`); continue; }
+    const pasted = /^image\.\w+$/.test(f.name);   // 截图粘贴进来都叫 image.png，换个看得懂的名字
+    const t = new Date(), hhmmss = [t.getHours(), t.getMinutes(), t.getSeconds()].map(x => String(x).padStart(2, '0')).join('');
+    fs.push({file: f, name: pasted ? `截图-${hhmmss}${fs.length ? '-' + (fs.length + 1) : ''}.${f.name.split('.').pop()}` : f.name,
+             url: f.type.startsWith('image/') ? URL.createObjectURL(f) : ''});
+  }
+  renderTalkFiles();
+}
+function dropTalkFile(n) {
+  const fs = S.files[$('talk-text').dataset.id] || [], [f] = fs.splice(n, 1);
+  if (f && f.url) URL.revokeObjectURL(f.url);
+  renderTalkFiles();
+}
+const b64 = f => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',', 2)[1] || ''); r.onerror = bad; r.readAsDataURL(f); });
 async function goDo(b, i) {
-  const text = S.said[i.id] || '';
-  if (i.talk && i.talk.status === 'running' && !text.trim()) return;
-  if (closedTodo(i) && !text.trim()) { $('talk-text').focus(); return toast('先说一句要接着办什么'); }
+  const text = S.said[i.id] || '', fs = S.files[i.id] || [];
+  if (i.talk && i.talk.status === 'running' && !text.trim() && !fs.length) return;
+  if (closedTodo(i) && !text.trim() && !fs.length) { $('talk-text').focus(); return toast('先说一句要接着办什么'); }
   b.disabled = true;
   try {
-    const r = await api(`/api/items/${enc(i.id)}/go`, {text});
+    const files = await Promise.all(fs.map(async f => ({name: f.name, data: await b64(f.file)})));
+    const r = await api(`/api/items/${enc(i.id)}/go`, files.length ? {text, files} : {text});
     if (!r.ok) return toast(r.error || '没办起来');
     delete S.said[i.id]; $('talk-text').value = '';
+    fs.forEach(f => f.url && URL.revokeObjectURL(f.url)); delete S.files[i.id]; renderTalkFiles();
     if (i.status !== 'open') { i.status = 'open'; i.closed_why = ''; S.box = 'open'; }   // 接着说一句就退回来办
     S.seg[i.id] = 'talk'; i.talk = {id: r.talk_id, status: 'running', asks: 0};
     renderPending(); renderDetail(); await fetchDetail(); $('detail-talk').scrollTop = 1e9;
@@ -1894,6 +1939,21 @@ $('talk-text').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('talk-send').click(); }
 });
 $('talk-send').onclick = e => { const i = curItem(); if (i) goDo(e.currentTarget, i); };
+$('talk-text').addEventListener('paste', e => {
+  const fs = [...(e.clipboardData?.files || [])];
+  if (fs.length) { e.preventDefault(); addTalkFiles(fs); }
+});
+$('talk-attach').onclick = () => $('talk-file-input').click();
+$('talk-file-input').onchange = e => { addTalkFiles([...e.target.files]); e.target.value = ''; };
+$('talk-files').onclick = e => { const b = e.target.closest('[data-unfile]'); if (b) dropTalkFile(Number(b.dataset.unfile)); };
+['dragenter', 'dragover'].forEach(t => $('detail-bar').addEventListener(t, e => {
+  if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); $('detail-bar').classList.add('drop'); }
+}));
+['dragleave', 'drop'].forEach(t => $('detail-bar').addEventListener(t, e => {
+  if (t === 'dragleave' && $('detail-bar').contains(e.relatedTarget)) return;
+  $('detail-bar').classList.remove('drop');
+  if (t === 'drop' && e.dataTransfer?.files?.length) { e.preventDefault(); addTalkFiles([...e.dataTransfer.files]); }
+}));
 $('talk-stop').onclick = e => { const i = curItem(); if (i && i.talk) simple(e.currentTarget, `/api/talks/${i.talk.id}/stop`, '已停下'); };
 $('detail-talk').addEventListener('input', e => { if (e.target.dataset.ask) S.said['ask' + e.target.dataset.ask] = e.target.value; });
 $('detail-talk').addEventListener('toggle', e => {

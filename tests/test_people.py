@@ -113,7 +113,7 @@ def test_account(cfg, tmp_path):
             return {"data": {"readiness": {"ready": True}}}
 
         def _send(self, env, target, to, text):
-            assert target == {"recipient_employee_no": "E9"}
+            assert target == {"recipient_employee_no": "E9", "recipient_type": "person"}
             return {"ok": True, "ext_id": "1", "status": "sent"}
     assert not account.to_json(cfg)["was"]["tested"]
     assert account.test_send(cfg, W())["ok"] and account.to_json(cfg)["was"]["tested"]      # 关掉弹框再开，按钮还在

@@ -424,3 +424,14 @@ def test_talk_mail_choices(mcfg, con):
     assert not say(reply_to=code("<a1@x>"), cc=["a@corp.test\nBcc: x@y.cn"])["ok"]
     assert "邮件" in say(to="郑伟", cc=["li@corp.test"])["error"]
     assert len(smtp.sent) == n
+
+
+def test_write_with_attachment(mcfg, con, tmp_path):
+    smtp = FakeSmtp()
+    c, it = make_item(mcfg, con, smtp)
+    (tmp_path / "报价.pdf").write_bytes(b"%PDF-1.4 x")
+    r = c.write(con, it, "zhang@corp.test", "附件是报价", files=[tmp_path / "报价.pdf"])
+    assert r["ok"]
+    m = smtp.sent[0][0]
+    att = list(m.iter_attachments())
+    assert [(a.get_filename(), a.get_content_type(), a.get_content()) for a in att] == [("报价.pdf", "application/pdf", b"%PDF-1.4 x")]

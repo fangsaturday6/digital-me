@@ -1,4 +1,6 @@
 """本机网页和接口，只绑 127.0.0.1。旧收件箱页面不改也能用；另外加了卡片和纠正相关的接口。"""
+import base64
+import binascii
 import json
 import re
 import subprocess
@@ -15,6 +17,8 @@ from . import memory as memory_mod
 from .mask import mask
 
 MAX_BODY = 1024 * 1024
+UPLOAD_FILES, UPLOAD_BYTES, UPLOAD_TOTAL = 9, 10 * 1024 * 1024, 30 * 1024 * 1024
+GO_BODY = UPLOAD_TOTAL * 4 // 3 + MAX_BODY   # 去办时可以带附件（base64），请求体放宽
 REMEMBER_MAX = 200
 MEDIA_NAME_RE = re.compile(r"[0-9a-f]{16}\.(png|jpg|gif|webp)")
 MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
@@ -315,6 +319,29 @@ def open_file(cfg, talk_id, path):
     return {"ok": True}
 
 
+def uploads(files):
+    """去办带的附件 [{name, data(base64)}] → [(文件名, 内容)]。格式不对返回 None，太多太大返回一句说明。"""
+    if files is None:
+        return []
+    if not isinstance(files, list) or not all(isinstance(f, dict) and isinstance(f.get("name"), str)
+                                              and isinstance(f.get("data"), str) for f in files):
+        return None
+    if len(files) > UPLOAD_FILES:
+        return f"一次最多带 {UPLOAD_FILES} 个附件"
+    out = []
+    for f in files:
+        try:
+            data = base64.b64decode(f["data"], validate=True)
+        except (ValueError, binascii.Error):
+            return None
+        if not 0 < len(data) <= UPLOAD_BYTES:
+            return f"「{f['name'][:40]}」{'是空的' if not data else '超过 10MB'}，带不了"
+        out.append((f["name"][:200], data))
+    if sum(len(d) for _, d in out) > UPLOAD_TOTAL:
+        return "附件加起来超过 30MB，分几次发"
+    return out
+
+
 def make_handler(app):
     class Handler(BaseHTTPRequestHandler):
         timeout = 15   # 对方不发数据就别一直占着线程
@@ -480,7 +507,7 @@ def make_handler(app):
             n = self._length()
             if n is None:
                 return self._json({"ok": False, "error": "请求格式不对"}, 400)
-            if n > MAX_BODY:
+            if n > (GO_BODY if re.fullmatch(r"/api/items/[\w-]+/go", self.path) else MAX_BODY):
                 left = min(n, 8 * MAX_BODY)   # 把请求体读掉再回，免得对方收到连接重置
                 while left > 0:
                     chunk = self.rfile.read(min(left, 65536))
@@ -572,11 +599,14 @@ def make_handler(app):
                             return self._json({"ok": False, "error": "请求格式不对"}, 400)
                         r = actions.set_item_card(con, app.cards(), item_id, card)
                         return self._json(r, 200 if r["ok"] or r["error"] != "找不到这条" else 404)
-                    if how == "go":   # 去办：开办理对话，或者接着说一句
+                    if how == "go":   # 去办：开办理对话，或者接着说一句（可以带本人贴的图片、文件）
                         text = body.get("text", "")
-                        if not isinstance(text, str):
+                        files = uploads(body.get("files"))
+                        if not isinstance(text, str) or files is None:
                             return self._json({"ok": False, "error": "请求格式不对"}, 400)
-                        r = app.talks.start(item_id, text)
+                        if isinstance(files, str):
+                            return self._json({"ok": False, "error": files}, 413)
+                        r = app.talks.start(item_id, text, files) if files else app.talks.start(item_id, text)
                         return self._json(r, 200 if r["ok"] or r["error"] != "找不到这条" else 404)
                     if how in ("skill", "skill-draft"):   # 存成技能：先整理草稿，本人改过再存
                         r = (skills.save(con, app.cfg, app.cards(), item_id, body) if how == "skill"

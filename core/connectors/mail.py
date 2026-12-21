@@ -8,6 +8,7 @@ import email.policy
 import hashlib
 import imaplib
 import json
+import mimetypes
 import re
 import smtplib
 import sys
@@ -477,7 +478,7 @@ class Mail(Connector):
         return self._deliver(con, s, to, "" if row["sender"] == to else row["sender"], "Re: " + self._subject(row["content"]),
                              MSGID_RE.findall(row["room_id"] or ""), text)
 
-    def write(self, con, item, to, text, cc=(), reply_to="", subject="", quote=True):
+    def write(self, con, item, to, text, cc=(), reply_to="", subject="", quote=True, files=()):
         """办理对话里写信。回哪封（reply_to：资料里的信编号）、抄送谁、带不带原信，都由模型定；不写回哪封就新起一封。"""
         s = mail_settings.load(self.cfg)
         if not s["enabled"] or not s["address"] or not s["password"]:
@@ -502,9 +503,9 @@ class Mail(Connector):
         if quote and row:
             text = text.rstrip() + "\n\n" + quoted_letter(row, self.cfg.me)
         return self._deliver(con, s, to, names.get(to, ""), subject, MSGID_RE.findall(row["room_id"] or "") if row else [],
-                             text, [(names.get(x, ""), x) for x in cc])
+                             text, [(names.get(x, ""), x) for x in cc], files)
 
-    def _deliver(self, con, s, to, name, subject, ids, text, cc=()):
+    def _deliver(self, con, s, to, name, subject, ids, text, cc=(), files=()):
         address = s["address"]
         msgid = make_msgid(domain=address.split("@")[-1])
         try:
@@ -520,6 +521,9 @@ class Mail(Connector):
                 m["In-Reply-To"] = ids[-1]
                 m["References"] = " ".join(ids)
             m.set_content(text)
+            for f in files:   # 附件：按扩展名认类型，认不出就当普通文件
+                kind = (mimetypes.guess_type(f.name)[0] or "application/octet-stream").split("/", 1)
+                m.add_attachment(f.read_bytes(), maintype=kind[0], subtype=kind[1], filename=f.name)
             assert parseaddr(str(m["To"]))[1].lower() == to
             assert [a.lower() for _, a in getaddresses([str(m["Cc"] or "")]) if a] == [a for _, a in cc]
         except Exception as e:  # noqa: BLE001

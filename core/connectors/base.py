@@ -11,6 +11,7 @@ class Connector:
     facts = ""      # 这个来源的事实说明（分拣 run 用）：只讲是什么、有什么坑，不替模型定怎么做
     app = "企微"    # 这个来源的消息本人平时在哪里看、在哪里回
     talk_say = True # False：办理对话里发话要写明收件人
+    send_files = False  # True：act 能带附件（files=）
     long = False    # True：一个会话很长，分拣时整段分块看完（会议）
     replies = True  # False：这个来源只出待办，分拣时不判断回复
     pseudo_senders = ()   # 不是人的发言人（比如"会议纪要"），不算对话里的人
