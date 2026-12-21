@@ -957,3 +957,21 @@ def test_start_with_pasted_files(cfg, con):
     assert "[附件：本人发的/截图-1.png]" in sc.prompts[0] and "看下这张" in sc.prompts[0]
     assert talk.list_files(cfg, r["talk_id"]) == []   # 本人贴的不算成果
     assert m.start("t1", "", [("a.txt", b"x")])["ok"]   # 只贴附件也能接着说
+
+
+def test_tools_changed_starts_fresh_session(cfg, con, monkeypatch):
+    item(con, title="改原型")
+    add_msg(con, content="改好上传", t=900)
+    m = mgr(cfg)
+    sc = Script(m, ["S", ("end",)], ["S", ("end",)], ["S2", ("end",)])
+    tid = m.start("t1")["talk_id"]
+    drive(m, con)
+    m.start("t1", "再改改")
+    drive(m, con)
+    assert sc.opts[1].resume == "S1"                      # 工具没变：接着旧会话
+    monkeypatch.setattr(talk.tools, "VERSION", "new")
+    m.start("t1", "能带图了，发过去")
+    drive(m, con)
+    assert sc.opts[2].resume is None and "改好上传" in sc.prompts[2] and "能带图了" in sc.prompts[2]   # 新会话：资料重新带上
+    assert any(e["kind"] == "note" and "另起新会话" in e["text"] for e in talk.to_json(con, cfg, tid)["events"])
+    assert (talk.talk_dir(cfg, tid) / "tools.ver").read_text() == "new"

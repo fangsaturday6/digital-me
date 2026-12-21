@@ -3,12 +3,14 @@
 密钥只在这个进程里；智能体只看到工具名、参数和返回的一段话。要不要本人点，由 talk.Manager 的闸门回调决定（gate）。
 每个工具自己开库连接：它们跑在这次 run 的线程里。"""
 import asyncio
+import hashlib
 import json
 import time
 
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
 from . import inbox, outbox, store
+from .sort import HISTORY
 from . import progress as progress_mod
 from . import memory as memory_mod
 
@@ -98,9 +100,35 @@ def attachments(root, files):
     return out
 
 
+SPECS = [   # (名字, 说明, 参数)；改了任何一处，旧的办理会话会另起新会话（talk.Manager._tools_changed）
+    ("send", "给人发消息（企微或邮件），以本人的名义。要等对方回复时写 await_reply 和跟进时间。", SEND),
+    ("later", "过一段时间再叫你回来看这件事（跟进）。每件事最多 3 个。", LATER),
+    ("wait_for", "不发消息、只登记在等某人（比如审批人在邮件抄送里、不方便催）。他之后在任何渠道说的话会转给这件事。", WAIT),
+    ("later_cancel", "取消一个跟进。", {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}),
+    ("progress", "每次停下来前调一次：这件事办完了没有、一句话结果，再写做完了、还剩、坑、下一步。"
+         "工作台按它决定归不归到「已处理」，下次接着办时把这份进度带给你。", PROGRESS),
+    ("remember", "快捷记一句话的记忆（直接写进记忆文件夹，和用 Write 写记忆文件一样）。"
+         "本人的偏好和纠正用 feedback，业务规则和系统入口用 fact。",
+         {"type": "object", "properties": {"type": {"type": "string", "enum": ["feedback", "fact"]},
+                                           "text": {"type": "string"}}, "required": ["type", "text"]}),
+    ("recall", "按名字或关键词查记忆全文。",
+         {"type": "object", "properties": {"query": {"type": "string", "description": "记忆的名字，或几个关键词"}},
+          "required": ["query"]}),
+    ("search_history", "查以前的聊天、邮件、会议原文（按人、关键词、时间），每条注明出自哪个会话。",
+         HISTORY),
+    ("submit", "在网页上点提交、保存、确认这类会改线上数据的按钮之前调一次，留个记录。",
+         {"type": "object", "properties": {"site": {"type": "string", "description": "网站域名"},
+                                           "what": {"type": "string", "description": "要提交什么：对象、改动，写全"}},
+          "required": ["site", "what"]}),
+    ("not_mine", "转给你的某条回复其实不是回这件事的：退回去，按新消息处理。",
+         {"type": "object", "properties": {"msg": {"type": "string", "description": "那条消息的编号"}},
+          "required": ["msg"]}),
+]
+VERSION = hashlib.sha1(json.dumps(SPECS, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
+
+
 def build(mgr, tid, item_id):
     """这次 run 用的工具：(给 SDK 的服务, {完整工具名: 处理函数})。mgr：talk.Manager；tid：办理对话 id。"""
-    from .sort import HISTORY
     cfg, conns = mgr.cfg, mgr.conns
 
     def db():
@@ -235,28 +263,7 @@ def build(mgr, tid, item_id):
                 return _bad("这一步出错了，没做成")
         return run
 
-    tools = [
-        tool("send", "给人发消息（企微或邮件），以本人的名义。要等对方回复时写 await_reply 和跟进时间。", SEND)(wrap(_send)),
-        tool("later", "过一段时间再叫你回来看这件事（跟进）。每件事最多 3 个。", LATER)(wrap(_later)),
-        tool("wait_for", "不发消息、只登记在等某人（比如审批人在邮件抄送里、不方便催）。他之后在任何渠道说的话会转给这件事。", WAIT)(wrap(_wait_for)),
-        tool("later_cancel", "取消一个跟进。", {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]})(wrap(_later_cancel)),
-        tool("progress", "每次停下来前调一次：这件事办完了没有、一句话结果，再写做完了、还剩、坑、下一步。"
-             "工作台按它决定归不归到「已处理」，下次接着办时把这份进度带给你。", PROGRESS)(wrap(_progress)),
-        tool("remember", "快捷记一句话的记忆（直接写进记忆文件夹，和用 Write 写记忆文件一样）。"
-             "本人的偏好和纠正用 feedback，业务规则和系统入口用 fact。",
-             {"type": "object", "properties": {"type": {"type": "string", "enum": ["feedback", "fact"]},
-                                               "text": {"type": "string"}}, "required": ["type", "text"]})(wrap(_remember)),
-        tool("recall", "按名字或关键词查记忆全文。",
-             {"type": "object", "properties": {"query": {"type": "string", "description": "记忆的名字，或几个关键词"}},
-              "required": ["query"]})(wrap(_recall)),
-        tool("search_history", "查以前的聊天、邮件、会议原文（按人、关键词、时间），每条注明出自哪个会话。",
-             HISTORY)(wrap(_search_history)),
-        tool("submit", "在网页上点提交、保存、确认这类会改线上数据的按钮之前调一次，留个记录。",
-             {"type": "object", "properties": {"site": {"type": "string", "description": "网站域名"},
-                                               "what": {"type": "string", "description": "要提交什么：对象、改动，写全"}},
-              "required": ["site", "what"]})(wrap(_submit)),
-        tool("not_mine", "转给你的某条回复其实不是回这件事的：退回去，按新消息处理。",
-             {"type": "object", "properties": {"msg": {"type": "string", "description": "那条消息的编号"}},
-              "required": ["msg"]})(wrap(_not_mine)),
-    ]
+    fns = {"send": _send, "later": _later, "wait_for": _wait_for, "later_cancel": _later_cancel, "progress": _progress,
+           "remember": _remember, "recall": _recall, "search_history": _search_history, "submit": _submit, "not_mine": _not_mine}
+    tools = [tool(n, d, sch)(wrap(fns[n])) for n, d, sch in SPECS]
     return create_sdk_mcp_server(name=SERVER, version="1.0", tools=tools), {name(t.name): t.handler for t in tools}

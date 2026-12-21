@@ -44,7 +44,7 @@ SYSTEM = """你在替{me}办一件事，{me}在工作台里看着你，随时会
 - 技能、MCP、上网、子任务、浏览器都能用，有对口的技能先用技能。浏览器有两种，先用 ToolSearch 找：
   mcp__claude-in-chrome__ 是{me}平时的 Chrome（优先，已登录）；没有或连不上就用 mcp__browser__ 专用窗口，自己开一个新标签页。
   专用窗口里遇到登录页就停下，请{me}在那个窗口里登录，绝不填账号密码。
-- 工作台自己的工具都在 mcp__me__ 下（先用 ToolSearch 加载）：send 发消息、wait_for 登记在等谁、later 设跟进、progress 报进度、remember / recall 记忆、search_history 查以前的原始聊天、submit 提交前留痕、not_mine 退回不相干的回复。
+- 工作台自己的工具都在 mcp__me__ 下（先用 ToolSearch 加载）：send 发消息（files 能带这件事文件夹里的图片、文件，企微和邮件都行；以前说过发不了图的，以现在为准）、wait_for 登记在等谁、later 设跟进、progress 报进度、remember / recall 记忆、search_history 查以前的原始聊天、submit 提交前留痕、not_mine 退回不相干的回复。
 - 一切都是工具调用，用哪个你自己判断，需要就直接用，不用先问{me}，也不要停下来问"要不要我……"。
   要{me}点同意的动作（碰密钥、上传文件、发给公司外的人或群里等）会自动停下来等{me}点，不用在话里先问一遍；{me}点了你会接着办。
   要{me}点的动作每次单独调用，不和别的工具调用放在同一步里。
@@ -666,6 +666,7 @@ class Manager:
             con.execute("update talk_asks set status='expired', reply='本人插话了', decided_at=? where talk_id=? "
                         "and status='open'", (int(time.time()), tid))
             con.commit()
+        t = self._tools_changed(con, t)
         opts, work = self._options(con, t, it)
         client = await self._connect(tid, opts)
         try:
@@ -775,6 +776,24 @@ class Manager:
             inbox.close_item(con, t["item_id"], now)
             add_event(con, tid, "note", text="办完了，归到「已处理」")
         con.commit()
+
+    def _tools_changed(self, con, t):
+        """工作台工具改过（参数、说明变了）就不接旧会话：旧会话里记着老的工具说明，模型会照老的办
+        （12-21 实测：send 加了附件，接着旧会话办的一直说发不了图）。另起新会话，进度文件和资料照样带上。
+        正停着等本人同意的那一步要接着了结，这时不换。"""
+        f = talk_dir(self.cfg, t["id"]) / "tools.ver"
+        old = f.read_text().strip() if f.exists() else ""
+        if old == tools.VERSION:
+            return t
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if t["session"] and not t["deferred"]:
+            con.execute("update talks set session='' where id=?", (t["id"],))
+            add_event(con, t["id"], "note", text="工作台的工具更新了，这次另起新会话接着办")
+            con.commit()
+            t = get(con, t["id"])
+        if not t["session"]:
+            f.write_text(tools.VERSION)
+        return t
 
     def _options(self, con, t, it):
         cfg, tid = self.cfg, t["id"]
