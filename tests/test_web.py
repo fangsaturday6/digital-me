@@ -394,6 +394,23 @@ def test_page_has_stable_ids(server):
         assert a in html, a
 
 
+def test_retired_rule_filter_is_absent_and_todos_can_toggle(server, cfg):
+    from core import settings
+    base, _ = server
+    settings.path(cfg).write_text('{"only":true,"auto":"on"}')
+    html = call(base, "/")[1]
+    assert "auto-only" not in html and "只管规则里的" not in html
+    d = call(base, "/api/settings")[1]
+    assert "only" not in d["caps"]
+    assert "only" not in call(base, "/api/auto")[1]
+    assert not call(base, "/api/settings/cap", {"name": "only", "on": True})[1]["ok"]
+    for on in (False, True):
+        assert call(base, "/api/settings/cap", {"name": "todos", "on": on})[1]["ok"]
+        s = call(base, "/api/state")[1]["settings"]
+        assert s["auto"] == "on" and "only" not in s["caps"]
+        assert s["caps"]["todos"] == {"on": on, "locked": False, "why": ""}
+
+
 def test_cards_api_unsorted_counts_only_unfinished(server, con, cfg):
     base, _ = server
     now = int(time.time())

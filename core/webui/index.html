@@ -1439,7 +1439,7 @@ async function addMeetTodo(b) {
 
 /* ---------- 人、规则、自动回复、能力、账号 ---------- */
 const AUTO = {off: '自动回复关', shadow: '只记不发', on: '自动回复开'};
-const CAPS = {only: '只管规则里的', todos: '办事情', go: '去办', browser: '浏览器', meetings: '会议', mail: '邮件'};
+const CAPS = {todos: '办事情', go: '去办', browser: '浏览器', meetings: '会议', mail: '邮件'};
 const AUTO_LOG = {shadow: '本来会发', sent: '已发出', unknown: '没确认', undelivered: '没送到', failed: '没发出', sending: '发送中'};
 const P = {dirty: {}, rules: null, off: null};
 const caps = () => (S.state.settings && S.state.settings.caps) || {};

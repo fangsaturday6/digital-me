@@ -71,6 +71,28 @@ def test_prompt_lists_tasks_people_and_new(cfg, con):
 
 
 # ---------- 工具 ----------
+def test_legacy_filter_allows_normal_tasks_and_unsent_drafts(cfg, con):
+    from core import settings
+    settings.path(cfg).write_text('{"only":true,"auto":"on"}')
+    add_msg(con, conv=ZMC, sender="钱明远", content="帮我开个权限", t=1000)
+    s, x = ctx(cfg, con)
+    hs = sort.handlers(s, x, db(cfg))
+    assert {"new_task", "attach", "close_task", "waiting"} <= hs.keys()
+    assert not call(hs, "reply", text="我先查一下")[1]
+    assert store.get_item(con, sort.rid_of(ZMC))["status"] == "open"
+    assert not con.execute("select 1 from auto_log").fetchone()
+
+
+def test_legacy_filter_does_not_override_explicit_todos_off(cfg, con):
+    from core import settings
+    settings.path(cfg).write_text('{"only":true,"todos":false}')
+    add_msg(con, conv=ZMC, sender="钱明远", content="明天发你", t=1000)
+    s, x = ctx(cfg, con)
+    hs = sort.handlers(s, x, db(cfg))
+    assert not {"new_task", "attach", "close_task"} & hs.keys()
+    assert "reply" in hs
+
+
 def test_new_task_and_validation(cfg, con):
     add_msg(con, conv=ZMC, sender="钱明远", content="帮我开个权限", t=1000)
     s, x = ctx(cfg, con)

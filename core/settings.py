@@ -5,10 +5,9 @@ import os
 import time
 
 AUTO = ("off", "shadow", "on")             # 自动回复：关 / 影子（只记不发）/ 开
-CAPS = ("only", "todos", "go", "browser", "meetings", "mail")
+CAPS = ("todos", "go", "browser", "meetings", "mail")
 LOCAL = ("go", "browser", "meetings")      # 用的是这台电脑主人的登录态和录音：借住在这台电脑上的人不能开
 TODOS_OFF = "「办事情」没开，在设置里打开"
-ONLY_WHY = "只管规则里的，不列事情"
 LOCK_WHY = "装到自己电脑后可开"
 
 
@@ -36,12 +35,10 @@ def load(cfg):
            "employee_no": str(raw.get("employee_no") or "")}
     for k in CAPS:
         own = k in ("go", "browser") or k in cfg.config_sources
-        default = not broken if k == "todos" else False if k == "only" else own and not cfg.guest and not broken   # 办事情：谁都默认开
+        default = not broken and (k == "todos" or (own and not cfg.guest))   # 办事情：谁都默认开
         out[k] = raw[k] if isinstance(raw.get(k), bool) else default
         if cfg.guest and k in LOCAL:
             out[k] = False
-    if out["only"]:      # 只管规则里的：别的对话不拟、不列、不出事情
-        out["todos"] = False
     return out
 
 
@@ -50,9 +47,7 @@ def locked(cfg, k):
 
 
 def lock_why(cfg, k):
-    if cfg.guest and k in LOCAL:
-        return LOCK_WHY
-    return ONLY_WHY if k == "todos" and load(cfg)["only"] else ""
+    return LOCK_WHY if cfg.guest and k in LOCAL else ""
 
 
 def go_block(cfg):
@@ -66,7 +61,8 @@ def update(cfg, **fields):
     fd = os.open(cfg.data_dir / ".settings.lock", os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        d = {**(_read(cfg) or {}), **fields}
+        merged = {**(_read(cfg) or {}), **fields}
+        d = {k: v for k, v in merged.items() if k != "only"}
         p = path(cfg)
         tmp = p.with_name(f".settings.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")

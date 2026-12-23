@@ -543,7 +543,7 @@ def make_handler(app):
             if p == "/api/settings/auto":
                 return settings.set_auto(app.cfg, body.get("mode"))
             if p == "/api/settings/cap":
-                if (body.get("name"), body.get("on")) in (("todos", False), ("only", True)):
+                if body.get("name") == "todos" and body.get("on") is False:
                     con = app.con()
                     try:
                         if con.execute("select 1 from talks where status='running' limit 1").fetchone():

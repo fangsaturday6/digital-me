@@ -266,8 +266,6 @@ def handlers(sorter, x, db, msg=None, person=None):
     """这次 run 的工具：{名字: 处理函数(args) -> 工具结果}。都在 serve 进程里跑，自己开库连接。"""
     from . import actions, talk
     cfg, conn = sorter.cfg, x.conn
-    s = settings.load(cfg)
-    todos_on, only = s["todos"], s["only"]
 
     def keys_of(nums):
         return sortdb.evidence(nums, x.rows)
@@ -401,8 +399,6 @@ def handlers(sorter, x, db, msg=None, person=None):
             return _bad("这个来源不用回复")
         if not text:
             return _bad("写上要发的话")
-        if only and not (rule and msg is not None):
-            return _bad(f"{cfg.me}现在只让处理自动回复规则里的事，这条不留")
         rid = rid_of(x.conv)
         to_name = conn.reply_to(x.conv, x.channel, x.title)
         con = db()
@@ -492,12 +488,10 @@ def handlers(sorter, x, db, msg=None, person=None):
            "recall": (recall, "按名字或关键词查记忆全文。",
                       {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}),
            "search_history": (search_history, "查以前的聊天、邮件、会议原文（按人、关键词、时间）。", HISTORY)}
-    if todos_on and not only:
-        out |= {"new_task": (new_task, "建一件本人要办的新事。", NEW_TASK),
+    if settings.load(cfg)["todos"]:
+        return {**out, "new_task": (new_task, "建一件本人要办的新事。", NEW_TASK),
                 "attach": (attach, "这些消息属于已有的某件事：交给它（在办的转给办它的智能体，没开办的并进去，关掉的重新打开）。", ATTACH),
                 "close_task": (close_task, "某件还没开办的事，从对话看已经有人办完了或不用办了：关掉。", CLOSE)}
-    if only:
-        out.pop("waiting")
     return out
 
 
