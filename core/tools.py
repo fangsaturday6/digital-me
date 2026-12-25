@@ -9,7 +9,7 @@ import time
 
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
-from . import inbox, outbox, store
+from . import inbox, outbox, sites, store
 from .sort import HISTORY
 from . import progress as progress_mod
 from . import memory as memory_mod
@@ -66,8 +66,8 @@ WAIT = {"type": "object", "properties": {
     "what": {"type": "string", "description": "等他什么，到点没等到要做什么，比如「等他批，没批就提醒本人」"}},
     "required": ["person", "hours", "what"]}
 PROGRESS = {"type": "object", "properties": {
-    "status": {"type": "string", "enum": ["done", "doing"],
-               "description": "done：该做的都做了、查过结果、该告诉的人也告诉了（发现早有人办好也算）；doing：还等本人、等别人、有一步没成或没确认"},
+    "status": {"type": "string", "enum": ["done", "doing", "dropped"],
+               "description": "done：你实际办完、查过结果、该告诉的人也告诉了；dropped：确认别人已办好、已取消或不用办；doing：还等本人、等别人、有一步没成或没确认"},
     "result": {"type": "string", "description": "一句话：办成了什么，或者还差什么"},
     "done_list": {"type": "string", "description": "做完了哪几步（外部的东西写指针：单号、链接、消息编号）"},
     "left": {"type": "string", "description": "还剩哪几步"},
@@ -106,7 +106,7 @@ SPECS = [   # (名字, 说明, 参数)；改了任何一处，旧的办理会话
     ("wait_for", "不发消息、只登记在等某人（比如审批人在邮件抄送里、不方便催）。他之后在任何渠道说的话会转给这件事。", WAIT),
     ("later_cancel", "取消一个跟进。", {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}),
     ("progress", "每次停下来前调一次：这件事办完了没有、一句话结果，再写做完了、还剩、坑、下一步。"
-         "工作台按它决定归不归到「已处理」，下次接着办时把这份进度带给你。", PROGRESS),
+         "工作台按它决定归不归到「办完」，下次接着办时把这份进度带给你。", PROGRESS),
     ("remember", "快捷记一句话的记忆（直接写进记忆文件夹，和用 Write 写记忆文件一样）。"
          "本人的偏好和纠正用 feedback，业务规则和系统入口用 fact。",
          {"type": "object", "properties": {"type": {"type": "string", "enum": ["feedback", "fact"]},
@@ -120,6 +120,8 @@ SPECS = [   # (名字, 说明, 参数)；改了任何一处，旧的办理会话
          {"type": "object", "properties": {"site": {"type": "string", "description": "网站域名"},
                                            "what": {"type": "string", "description": "要提交什么：对象、改动，写全"}},
           "required": ["site", "what"]}),
+    ("login", "专用浏览器窗口里要登录时用：程序用本人存好的账号登录那个网站，密码不经过你。登好后回原来的标签刷新页面接着办。",
+         {"type": "object", "properties": {"site": {"type": "string", "description": "网站的名字或域名"}}, "required": ["site"]}),
     ("not_mine", "转给你的某条回复其实不是回这件事的：退回去，按新消息处理。",
          {"type": "object", "properties": {"msg": {"type": "string", "description": "那条消息的编号"}},
           "required": ["msg"]}),
@@ -212,10 +214,10 @@ def build(mgr, tid, item_id):
             con.close()
 
     def _progress(args):
+        mgr.progress(tid, "doing", "")   # 新进度无效或写不进去时，不沿用之前的关单决定
         st, res = args.get("status"), " ".join(str(args.get("result") or "").split())[:60]
-        if st not in ("done", "doing") or not res:
-            return _bad("status 写 done 或 doing，result 写一句话")
-        mgr.progress(tid, st, res)
+        if st not in PROGRESS["properties"]["status"]["enum"] or not res:
+            return _bad("status 写 done、doing 或 dropped，result 写一句话")
         con = db()
         try:
             it = store.get_item(con, item_id)
@@ -223,6 +225,7 @@ def build(mgr, tid, item_id):
             con.close()
         if it:
             progress_mod.write(cfg, it, st, res, **{k: args.get(k) for k, _ in progress_mod.FIELDS})
+            mgr.progress(tid, st, res)
         return _ok("记下了，下次接着办时会带上这份进度")
 
     def _remember(args):
@@ -245,6 +248,10 @@ def build(mgr, tid, item_id):
     def _submit(args):
         return _ok("可以提交了，提交完独立查一遍结果")
 
+    def _login(args):
+        r = sites.login(cfg, args.get("site"))
+        return _ok(r["text"]) if r["ok"] else _bad(r["text"])
+
     def _not_mine(args):
         con = db()
         try:
@@ -264,6 +271,6 @@ def build(mgr, tid, item_id):
         return run
 
     fns = {"send": _send, "later": _later, "wait_for": _wait_for, "later_cancel": _later_cancel, "progress": _progress,
-           "remember": _remember, "recall": _recall, "search_history": _search_history, "submit": _submit, "not_mine": _not_mine}
+           "remember": _remember, "recall": _recall, "search_history": _search_history, "submit": _submit, "login": _login, "not_mine": _not_mine}
     tools = [tool(n, d, sch)(wrap(fns[n])) for n, d, sch in SPECS]
     return create_sdk_mcp_server(name=SERVER, version="1.0", tools=tools), {name(t.name): t.handler for t in tools}

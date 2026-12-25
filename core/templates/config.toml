@@ -7,6 +7,7 @@ sources = ["wecom"]
 creds_files = {creds_files}
 
 [wecom]
+external_auto_reply = false  # 设为 true 后，自动回复规则也适用于外部私聊和外部群里直接 @ 本人的消息
 archive_url = "https://claw.ickey.com.cn/api/v1/api-operations/run"
 was_base_url = "https://was-api.ickey.com.cn"
 media_prefix = "https://www.ickey.cn/static-cf/qywechat/conversation_chat/"

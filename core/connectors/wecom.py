@@ -12,6 +12,7 @@ from pathlib import Path
 from .. import config as config_mod
 from .. import people, store
 from ..http import http_multipart, http_text
+from . import wecom_external
 from .base import RISK_EXTERNAL, RISK_INTERNAL, Connector
 
 QUOTE_RE = re.compile(r"\A这是一条引用/回复消息：\n.*?\n-{6}\n", re.S)
@@ -145,6 +146,13 @@ class Wecom(Connector):
     def is_me(self, x):
         return self.cfg.me in (x.get("from"), x.get("from_name")) or x.get("from") in self.me_ids
 
+    def _at_me(self, channel, content):
+        words = own_words(content)
+        if channel == "external_group" and wecom_external.enabled(self.cfg):
+            return any(re.search(r"(?<![a-zA-Z0-9_.+-])" + re.escape(a) + r"(?!\w)", words)
+                       for a in self.cfg.at_me if a)
+        return any(a in words for a in self.cfg.at_me)
+
     def to_message(self, op, x):
         channel = self.ops[op]
         content = x.get("content") if isinstance(x.get("content"), str) else json.dumps(x.get("content"), ensure_ascii=False)
@@ -162,7 +170,7 @@ class Wecom(Connector):
                 "room_id": x.get("room_id"), "sender": x.get("from") if inbound else self.cfg.me,
                 "sender_no": x.get("from_openid") if inbound else None, "receiver": x.get("to"),
                 "msg_time": int(x.get("msg_time") or 0), "msg_type": msg_type, "content": content,
-                "inbound": inbound, "at_me": 1 if any(a in own_words(content) for a in self.cfg.at_me) else 0}
+                "inbound": inbound, "at_me": int(self._at_me(channel, content))}
 
     def pull(self, con, now, log):
         key = config_mod.creds(self.cfg).get("BFF_KEY")
@@ -270,9 +278,11 @@ class Wecom(Connector):
 
     # ---------- 做 ----------
     def reply_to(self, conv, channel, title):
+        if channel in wecom_external.CHANNELS and wecom_external.enabled(self.cfg):
+            return title if self._with_db(lambda con: wecom_external.target(con, conv, channel)) else ""
         if conv.startswith("g:"):
             return self._with_db(lambda con: self._group_target(con, conv))
-        return title if channel == "internal_direct" else ""   # 内部私聊按人发、群按群名发；外部联系人要去企微里回
+        return title if channel == "internal_direct" else ""
 
     def risk(self, action, item):
         return RISK_INTERNAL if item["channel"] == "internal_direct" else RISK_EXTERNAL
@@ -307,6 +317,13 @@ class Wecom(Connector):
         env = config_mod.creds(self.cfg)
         if not env.get("WAS_API_KEY"):
             return {"ok": False, "error": "缺少 WAS Key，发不了"}
+        channel = item["channel"] if "channel" in item.keys() else ""
+        if channel == "external_direct" or item["conv"].startswith("p:external_direct:") or (
+                channel == "external_group" and wecom_external.enabled(self.cfg)):
+            target = wecom_external.target(con, item["conv"], channel) if wecom_external.enabled(self.cfg) else None
+            if not target:
+                return {"ok": False, "error": "无法确认外部会话的企微账号或群 ID，没发出去"}
+            return self._send(env, target, to_name, text, files)
         if item["conv"].startswith("g:"):
             to_name = self._group_target(con, item["conv"])   # 按群 ID 现查：群可能刚改名，或冒出同名群
             if not to_name:

@@ -1,20 +1,30 @@
 """一轮拉取：加锁 → 各来源拉取 → 在等的回复转给那件事 → 新消息写成事件交给分拣 run → 跟进、提醒 → 写状态。
 serve 进程里的 Puller 每 2 分钟跑一轮，早上顺手出日报（常驻化第 6 阶段起不再用 launchd 的 pull、report 两个任务）。
 判断都在 serve 的 run 里：分拣（core/sort.py）、办理（core/talk.py）、每夜整理（core/dream.py）。"""
-import fcntl
 import os
 import threading
 import time
 import traceback
 
-from . import actions, connectors, inbox, notify, settings, sort, store
+from . import (
+    actions,
+    approval,
+    connectors,
+    engine,
+    inbox,
+    notify,
+    oslib,
+    settings,
+    sort,
+    store,
+)
 from . import memory as memory_mod
 
 
 def _lock(path):
     fd = os.open(path, os.O_CREAT | os.O_RDWR)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        oslib.lock(fd, wait=False)
     except OSError:
         os.close(fd)
         return None
@@ -76,8 +86,18 @@ def run_pull(cfg, conns, all_cards, llm, log=print, now=None, card_errors=()):
                     errors = [f"异常：{e}"]
                 notes.append(conn.explain(errors))
             store.meta_set(con, "last_pull", now)
-            store.meta_set(con, "triage_error", "")
+            store.meta_set(con, "triage_error", engine.PAUSED if engine.paused(cfg) else "")
             con.commit()
+            if "mail" in conns:
+                try:
+                    con.execute("begin immediate")
+                    started = approval.route(con, cfg, now)
+                    con.commit()
+                    for tid in started:
+                        log(f"审批邮件已核对，自动开办 {tid}")
+                except Exception as e:  # noqa: BLE001
+                    con.rollback()
+                    log(f"审批邮件转办失败，保留常规分拣：{type(e).__name__}")
             try:   # 在等的人回话了：直接归到那件事，serve 里的 worker 一秒内接着办；不再分拣成新事情
                 n = inbox.route_replies(con, now, cfg.me)
                 con.commit()

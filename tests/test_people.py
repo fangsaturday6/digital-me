@@ -95,15 +95,15 @@ def test_directory(cfg):
 
 
 def test_account(cfg, tmp_path):
-    cfg.guest, cfg.creds_files = True, [str(tmp_path / "k" / "a.env")]
+    cfg.guest = True
     settings.update(cfg, employee_no="E9")
     me = {"work_code": "E9", "name": "爱丽丝", "qw_id": "als"}
     wrong = lambda *a, **k: {"user_info": {**me, "work_code": "E1"}}    # noqa: E731
     right = lambda *a, **k: {"user_info": me}    # noqa: E731
     r = account.save(cfg, {"bff": "b" * 10, "was": "w" * 10}, call=wrong)
-    assert not r["ok"] and not (tmp_path / "k").exists()
+    assert not r["ok"] and not (tmp_path / "keys").exists()
     assert account.save(cfg, {"bff": "b" * 10, "was": "w" * 10}, call=right)["ok"] and settings.ready(cfg)
-    f = tmp_path / "k" / "a.env"
+    f = tmp_path / "keys" / "alice.env"
     assert stat.S_IMODE(f.stat().st_mode) == 0o600 and config.creds(cfg)["WAS_API_KEY"] == "w" * 10
     assert "bbbb" not in json.dumps(account.to_json(cfg)) and "als" in cfg.wecom["me_ids"]
     assert not account.confirm(cfg)["ok"]
@@ -213,7 +213,7 @@ def only_out(auto=True):
 
 
 # ---------- 按规则自动回：判断在分拣 run 里，保险还在程序里（core/sort.py 的 reply → core/autoreply.py） ----------
-def say(cfg, con, conn=None, rule="销售找李四", text="请找李四", now=NOW, conv="p:internal_direct:张三"):
+def say(cfg, con, conn=None, rule=None, text="请找李四", now=NOW, conv="p:internal_direct:张三"):
     conn = conn or Conn()
     con.execute("update messages set processed=1")   # 拉取时写事件就标了已看（sort.enqueue）
     con.commit()
@@ -221,6 +221,8 @@ def say(cfg, con, conn=None, rule="销售找李四", text="请找李四", now=NO
     keys = [r["key"] for r in con.execute("select key from messages where conv=? and inbound=1", (conv,))]
     x = s.context(con, sort.part_of(conv), [{"msg": keys[-1]}], now)
     extra, msg, person = sort.auto_facts(con, cfg, x, now, lambda *a: None)
+    if rule is None:
+        rule = x.rules.items[0]["id"]
     out = sort.handlers(s, x, lambda: store.connect(cfg.db_path), msg, person)["reply"][0]({"text": text, "rule": rule})
     return conn, out["content"][0]["text"], extra
 
@@ -237,7 +239,7 @@ def test_auto_reply_once_then_guarded(ready, con):
 
 @pytest.mark.parametrize("change", ["off", "old", "stranger", "replied", "external", "norule", "paused"])
 def test_guards(ready, con, change):
-    kw, rule = {"t": 1900}, "销售找李四"
+    kw, rule = {"t": 1900}, None
     if change == "off":
         settings.update(ready, auto="off")
     if change == "old":

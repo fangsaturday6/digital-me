@@ -36,7 +36,11 @@ def upsert_reply(con, rid, conn, conv, channel, title, place, to_name, draft, as
 def archive_auto(con, rid, existing):
     """自动发出的项被新消息重开前，旧行改名存档，"做错了"还能按到它。"""
     if existing and existing["auto"] == 1 and existing["status"] in ("sent", "unknown"):
-        con.execute("update items set id=?, archived=1, card_by_me=0 where id=?", (f"{rid}-a{existing['last_msg_time']}", rid))
+        archived = f"{rid}-a{existing['last_msg_time']}"
+        con.execute("update items set id=?, archived=1, card_by_me=0 where id=?", (archived, rid))
+        con.execute("update auto_log set item_id=? where id=(select id from auto_log where item_id=? "
+                    "and status in ('sent','unknown','undelivered') and (ext_id=? or status='unknown') "
+                    "order by at desc, id desc limit 1)", (archived, rid, existing["ext_id"] or ""))
         return True
     return False
 
@@ -148,9 +152,6 @@ def busy(con, item_id):
     return con.execute("select 1 from talks where item_id=? and status='running'", (item_id,)).fetchone()
 
 
-WAIT_APPROVAL = "还没批"   # 邮件里等审批的事，ask 以这几个字开头
-
-
 def save_todo(con, conn, conv, channel, title, place, t, card, hint, link, keys, now, last_time, mem=(), skip="", elsewhere=()):
     """新的事：建一条；按本人的要求不列的，建成已关掉的，留着理由，能退回。是已有的事：新的一条记成并入（能拆开），主条换成合起来的说法。"""
     main = merge_target(con, conv, t.get("same_as"), elsewhere)
@@ -185,7 +186,7 @@ def save_todo(con, conn, conv, channel, title, place, t, card, hint, link, keys,
             fields.update(title=t["title"], action=t["action"])
         if t.get("ask") and not main["ask"]:
             fields["ask"] = t["ask"]
-        elif (main["ask"] or "").startswith(WAIT_APPROVAL) and "ask" in t and t["ask"] != main["ask"]:   # 批了就去掉，没批就换说法
+        elif t.get("replace_ask") and main["ask"] == t["replace_ask"]:   # 仅替换已核对的原审批提醒
             fields["ask"] = t["ask"]
         if link and not main["link"]:
             fields["link"] = link

@@ -104,6 +104,16 @@ def test_cli_report(cfg, monkeypatch, capsys):
     assert "wecom" in sent[0][1]["conns"] and sent[0][1]["con"] is not None
 
 
+def test_report_counts_ai_work_but_not_skipped_or_manual_tasks(cfg, con):
+    for name, status, ai_done in (("办理完成", "done", 1), ("无需再办", "dropped", 0), ("别人已办", "done", 0)):
+        item(con, name, kind="todo", status=status, updated=YDAY, title=name)
+        store.update_item(con, name, ai_done=ai_done, closed_why="确认过结果")
+    con.commit()
+    text = report.build(con, cfg, NOW)
+    assert "昨天它自己办完了 1 件" in text and "办理完成：确认过结果" in text
+    assert "无需再办" not in text and "别人已办" not in text
+
+
 def test_done_yesterday_counts_auto_todo(cfg, con):
     item(con, "t9", kind="todo", status="done", auto=1, updated=YDAY, title="ONES #7 评论", sent_text="已评论\n1. 评论：...")
     item(con, "t8", kind="todo", status="done", auto=0, updated=YDAY, title="本人办的")

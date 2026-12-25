@@ -51,22 +51,28 @@ def write_keys(cfg, new):
     os.replace(tmp, p)
 
 
-def check_bff(cfg, key, call=people.call):
-    """这个云坊 Key 是不是本人的。返回 (错误, 本人信息)。"""
+def whoami(cfg, key, call=people.call):
+    """这个云坊 Key 是谁的。返回 (错误, 本人信息)。"""
     try:
         info = call(cfg, "get-my-info", {}, key=key)["user_info"]
     except Exception as e:  # noqa: BLE001
         return ("云坊 Key 不对或没权限" if "NoPermission" in str(e) else "现在连不上公司内网，稍后再试"), None
-    no = settings.load(cfg)["employee_no"]
-    if not no or str(info.get("work_code") or "") != no or str(info.get("name") or "") != cfg.me:
-        return f"这个云坊 Key 不是{cfg.me}（{no}）的", None
+    return "", info
+
+
+def check_bff(cfg, key, call=people.call):
+    """这个云坊 Key 是不是本人的。本机主人第一次填时还没有工号：姓名对得上就记下工号。返回 (错误, 本人信息)。"""
+    err, info = whoami(cfg, key, call)
+    if err:
+        return err, None
+    no, got = settings.load(cfg)["employee_no"], str(info.get("work_code") or "")
+    if not got or (no != got if no or cfg.guest else False) or str(info.get("name") or "") != cfg.me:
+        return f"这个云坊 Key 不是{cfg.me}{f'（{no}）' if no else ''}的", None
     return "", info
 
 
 def save(cfg, body, call=people.call):
     """填 Key：先核对再存。空串表示不改。"""
-    if not cfg.guest:
-        return {"ok": False, "error": "这个账号的 Key 在本机文件里配，不在这里改"}
     new = {}
     for k, name in KEYS.items():
         v = body.get(k, "")
@@ -82,23 +88,14 @@ def save(cfg, body, call=people.call):
     err, info = check_bff(cfg, key, call)
     if err:
         return {"ok": False, "field": "bff", "error": err}
-    p = Path(cfg.creds_files[-1]).expanduser()
-    merged = {**config_mod.read_env(p), **new}
-    if new:
-        p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-        tmp.unlink(missing_ok=True)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write("".join(f"{k}='{v}'\n" for k, v in merged.items()))
-        os.replace(tmp, p)
+    write_keys(cfg, new)
     ver.update(bff=_fp(key), qw=str(info.get("qw_id") or ""))
     if "WAS_API_KEY" in new and _fp(new["WAS_API_KEY"]) != ver.get("was"):
         ver.pop("was", None)
         ver.pop("test", None)
-        if settings.load(cfg)["auto"] == "on":
+        if cfg.guest and settings.load(cfg)["auto"] == "on":
             settings.set_auto(cfg, "shadow")
-    settings.update(cfg, verified=ver)
+    settings.update(cfg, verified=ver, employee_no=str(info["work_code"]))
     if ver["qw"]:
         cfg.wecom["me_ids"] = sorted({*cfg.wecom.get("me_ids", []), ver["qw"]})
     return {"ok": True}
@@ -144,5 +141,5 @@ def confirm(cfg):
     if not key or ver.get("test") != key:
         return {"ok": False, "field": "was", "error": "先发一条测试消息"}
     ver["was"] = key
-    settings.update(cfg, verified=ver)
+    settings.update(cfg, verified=ver, setup="")
     return {"ok": True}

@@ -149,6 +149,20 @@ def test_attach_approval_clears_wait_and_starts(cfg, con):
     assert talk.latest(con, "t1")["status"] == "running"
 
 
+def test_attach_approval_clears_wait_named_approver(cfg, con):
+    """ask 写成「肖春彦还没批…」（审批人名字在前）：审批人同意后照样撤得掉、开得了办。"""
+    from tests.helpers import add_card
+    add_card(cfg, "grant", "开权限", level=1)
+    todo(con, ask="钱明远还没批，等他同意后再开办", card="grant")
+    add_msg(con, conv=ZMC, sender="钱明远", content="同意", t=1000)
+    s, x = ctx(cfg, con)
+    s.wake = lambda: None
+    hs = sort.handlers(s, x, db(cfg))
+    text, bad = call(hs, "attach", task="t1", msgs=[1], why="审批人回同意", ask="", start=True)
+    assert not bad and "已经开办" in text
+    assert store.get_item(con, "t1")["ask"] == ""
+
+
 def test_attach_keeps_wait_and_wont_start(cfg, con):
     """没说撤掉「还没批」：照旧挂着，start 也不开办。"""
     todo(con, ask="还没批，先别办（等钱明远批）")
@@ -368,3 +382,36 @@ def test_start_refused_without_delegation(cfg, con):
         assert not bad and "没开办" in text and "放权" in text
     assert con.execute("select count(*) from talks").fetchone()[0] == 0
     assert con.execute("select count(*) from events where kind='go'").fetchone()[0] == 0
+
+
+def test_restart_does_not_charge_paused_sort_attempt(cfg, con):
+    add_msg(con, conv=ZMC, sender="钱明远", content="同意", t=1000)
+    sort.enqueue(con, cfg, {"wecom": FakeConn()}, 2000)
+    con.execute("update events set status='running', tries=2")
+    con.commit()
+    sort.engine.pause(cfg)
+    talk.Manager(cfg, {}).recover()
+    assert tuple(con.execute("select status, tries from events").fetchone()) == ("pending", 2)
+
+
+def test_held_messages_stay_out_of_new_batches_and_history(cfg, con):
+    conns = {"wecom": FakeConn()}
+    for i in range(22):
+        add_msg(con, conv=ZMC, key="old" + str(i), t=1000 + i, content="held")
+    assert sort.enqueue(con, cfg, conns, 2000) == 22
+    con.execute("update events set status='held' where status='pending'")
+    con.commit()
+    assert sort.inbox.ready_parts(con) == []
+    add_msg(con, conv=ZMC, key="new", t=3000, content="fresh")
+    assert sort.enqueue(con, cfg, conns, 3000) == 1
+    con.commit()
+    part = sort.part_of(ZMC)
+    batch = sort.inbox.take(con, part)
+    assert [e["msg"] for e in batch] == ["new"]
+    x = sort.Sorter(cfg, conns).context(con, part, batch, 3001)
+    assert [r["key"] for r in x.rows] == ["new"]
+    sort.inbox.done(con, [e["id"] for e in batch])
+    con.commit()
+    history = sort.history(lambda: store.connect(cfg.db_path), cfg, now=3002)
+    assert "fresh" in history and "held" not in history
+    assert con.execute("select count(*) from events where status='held' and tries=0").fetchone()[0] == 22

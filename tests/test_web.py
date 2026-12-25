@@ -45,7 +45,28 @@ def test_page_and_items(server, con):
     it = d["items"][0]
     assert it["where"] == "来自 张三" and it["card"] == "" and "was_ak_••••••" in it["msgs"][0]["text"]
     assert set(d["state"]) == {"last_pull", "paused", "last_error", "profile_draft", "buyer_down", "asks", "notices", "counts", "mail", "meetings",
-                               "user", "me", "guest", "ready", "settings", "setup"}
+                               "user", "me", "guest", "ready", "settings", "settings_bad", "setup"}
+
+
+def test_only_ai_completion_goes_to_done(server, con):
+    from core import talk
+
+    con.execute("delete from meta where k='migrated:ai_done'")   # 模拟老库第一次打开
+    for name in ("completed", "old_done", "manual", "chat", "later_close", "failed", "dropped", "no_note"):
+        status = "dropped" if name == "dropped" else "done"
+        reason = "" if name == "manual" else "已处理"
+        con.execute("insert into items(id,kind,status,closed_why,updated_at) values(?,'todo',?,?,10)",
+                    (name, status, reason))
+        if name == "chat":
+            continue
+        tid = con.execute("insert into talks(item_id,status,updated_at) values(?,?,?)",
+                          (name, "failed" if name == "failed" else "idle", 9 if name == "later_close" else 10)).lastrowid
+        if name != "no_note":
+            talk.add_event(con, tid, "note", text="办完了，归到「已处理」" if name == "old_done" else "办完了，归到「办完」")
+    con.commit()
+    rows = call(server[0], "/api/items")[1]["items"]
+    assert len(rows) == 8
+    assert {r["id"] for r in rows if r["ai_done"]} == {"completed", "old_done"}
 
 
 def test_drop_with_reason_records_feedback(server, con):
@@ -379,13 +400,14 @@ def test_items_json_link_only_http(server, con):
 def test_page_has_stable_ids(server):
     base, _ = server
     html = call(base, "/")[1]
-    for i in ("sync-now", "sync-toggle", "open-history", "tab-memory", "tab-cards", "detail", "detail-context", "detail-talk", "talk-text",
+    for i in ("sync-now", "sync-toggle", "open-settings", "tab-memory", "tab-cards", "detail", "detail-context", "detail-talk", "talk-text",
               "talk-send", "talk-stop", "dlg-merge", "dlg-source", "memory-list", "cards-list", "pending-list", "auto-list",
               "tab-replies", "tab-todos", "more-menu", "conv-list", "thread", "thread-card", "reply-text", "thread-back",
               "dlg-reject", "reject-not-mine", "reject-done", "reject-misread", "reject-no-reply",
               "dlg-reject-submit", "dlg-reject-cancel",
               "dlg-todo", "todo-edit-title", "todo-edit-action", "todo-edit-card", "todo-edit-save", "todo-edit-cancel",
-              "dlg-history", "dlg-history-close",
+              "dlg-settings", "settings-back", "settings-close", "set-account", "set-engine", "set-sites", "set-rules", "set-perms", "set-schedules",
+              "account-bff-edit", "account-was-edit", "mail-edit", "mail-enabled", "rules-save", "grants-list", "reply-more", "done-more",
               "waiting-list", "dlg-archive", "open-archive", "dlg-memory", "memory-edit-save", "memory-edit-cancel", "memory-edit-got", "memory-edit-drop", "mem-remember-text", "mem-remember-submit",
               "open-report", "dlg-report", "dlg-report-text", "dlg-report-close"):
         assert f'id="{i}"' in html, i
@@ -401,7 +423,7 @@ def test_retired_rule_filter_is_absent_and_todos_can_toggle(server, cfg):
     html = call(base, "/")[1]
     assert "auto-only" not in html and "只管规则里的" not in html
     d = call(base, "/api/settings")[1]
-    assert "only" not in d["caps"]
+    assert "only" not in d["caps"] and "only" not in d["sections"]["rules"]
     assert "only" not in call(base, "/api/auto")[1]
     assert not call(base, "/api/settings/cap", {"name": "only", "on": True})[1]["ok"]
     for on in (False, True):
@@ -409,6 +431,24 @@ def test_retired_rule_filter_is_absent_and_todos_can_toggle(server, cfg):
         s = call(base, "/api/state")[1]["settings"]
         assert s["auto"] == "on" and "only" not in s["caps"]
         assert s["caps"]["todos"] == {"on": on, "locked": False, "why": ""}
+
+
+def test_settings_in_one_read(server, cfg):
+    """设置弹框里的每一类，一次读全；和各自的接口一样，不带密钥。"""
+    from core import settings
+    base, _ = server
+    code, d = call(base, "/api/settings")
+    assert code == 200 and set(d["sections"]) == {"account", "engine", "sites", "rules", "perms", "schedules"}
+    html = call(base, "/")[1]
+    assert all(f"{{id: '{k}'" in html and f'id="set-{k}"' in html for k in d["sections"])   # 接口、左栏、内容三处同名
+    s = d["sections"]
+    assert s["rules"] == call(base, "/api/rules")[1] and s["schedules"] == call(base, "/api/schedules")[1]
+    assert s["perms"]["grants"] == call(base, "/api/grants")[1]["grants"] and "only" not in s["perms"]["caps"]
+    assert s["account"]["mail"] is None and "caps" in d and "auto" in d                      # 没接邮箱；原来的字段还在
+    assert "bff-test" not in json.dumps(d) and "was_ak_test" not in json.dumps(d)
+    assert d["bad"] == [] == call(base, "/api/state")[1]["settings_bad"]
+    settings.update(cfg, auto="off", auto_why="连着两条没发出去", setup="engine")
+    assert call(base, "/api/state")[1]["settings_bad"] == ["engine", "rules"]
 
 
 def test_cards_api_unsorted_counts_only_unfinished(server, con, cfg):
@@ -722,3 +762,12 @@ def test_go_with_files_passes_to_talks(server, monkeypatch):
     assert st == 200 and got[1] == ("t1", "x", None)
     st, r = call(base, "/api/items/t1/go", {"files": [{"name": "a", "data": "@@"}]})
     assert st == 400
+
+
+def test_auto_channels_in_settings_and_log(server, cfg, monkeypatch):
+    base, _ = server
+    assert call(base, "/api/auto")[1]["external"] is False
+    monkeypatch.setitem(cfg.wecom, "external_auto_reply", True)
+    assert call(base, "/api/auto")[1]["external"] is True
+    assert call(base, "/api/settings")[1]["sections"]["rules"]["external"] is True
+    assert 'id="auto-scope"' in call(base, "/")[1]

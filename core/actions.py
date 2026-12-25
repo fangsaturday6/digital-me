@@ -247,7 +247,7 @@ def edit_todo(con, item_id, title, action):
 def reopen(con, item_id):
     """结果没确认的项：本人确认没发出去后，退回待确认，可以再发。关掉的待办（自动的、本人关的）都能退回来；到期的跟进除外，它跟着「等别人」走。"""
     now = int(time.time())
-    if con.execute("update items set status='open', closed_why='', reopened_at=?, updated_at=? "
+    if con.execute("update items set status='open', ai_done=0, closed_why='', reopened_at=?, updated_at=? "
                    "where id=? and kind='todo' and status in ('done','dropped') and archived=0 and (closed_why!='' or id not like 'm-%')",
                    (now, now, item_id)).rowcount:
         # 关的时候记的「原样采纳」作废：再关一次会重新记，不然算两回

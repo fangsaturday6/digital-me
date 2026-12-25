@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>me · 开通</title>
+<style>
+:root{--bg:#F5F6F8;--surface:#FFF;--line:#E7E9EE;--text:#111827;--muted:#4B5563;--accent:#1D4ED8;--bad-bg:#FEF2F2;--bad:#B91C1C}
+@media (prefers-color-scheme:dark){:root{--bg:#0F1115;--surface:#171A21;--line:#262B35;--text:#E5E7EB;--muted:#B6BCC8;--accent:#3B82F6;--bad-bg:#2A1416;--bad:#FCA5A5}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--text);font:15px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+form{width:min(420px,100%);background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:20px;margin:0}label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:14px}
+input{font:inherit;height:42px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button{font:inherit;font-weight:600;height:42px;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer}button:disabled{opacity:.5}
+a{color:var(--accent);font-size:14px}#setup-error{background:var(--bad-bg);color:var(--bad);border-radius:10px;padding:8px 12px;font-size:14px}
+</style>
+</head>
+<body>
+<form id="setup-form" autocomplete="off" novalidate>
+  <h1>开通 me</h1>
+  <div id="setup-error" role="alert" hidden></div>
+  <label for="setup-key">云坊 Key<input id="setup-key" type="password" maxlength="512" autocomplete="new-password" autofocus></label>
+  <button id="setup-save" type="submit">开通</button>
+  <a id="setup-key-link" href="https://claw.ickey.com.cn/keys" target="_blank" rel="noreferrer">去拿 Key</a>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+const err = t => { $('setup-error').hidden = !t; $('setup-error').textContent = t || ''; };
+async function ready(n = 0) {
+  try { const s = await (await fetch('/api/state', {cache: 'no-store'})).json(); if (s.user) return location.replace('/'); } catch (e) {}
+  if (n > 60) { $('setup-save').disabled = false; return err('还没起来，重新打开 me 试试'); }
+  setTimeout(() => ready(n + 1), 700);
+}
+$('setup-form').onsubmit = async e => {
+  e.preventDefault(); err('');
+  const b = $('setup-save'); b.disabled = true; b.textContent = '正在核对…';
+  let r; try { r = await (await fetch('/api/setup', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({key: $('setup-key').value})})).json(); }
+  catch (x) { r = {ok: false, error: 'me 没开着，重新打开试试'}; }
+  if (!r.ok) { b.disabled = false; b.textContent = '开通'; return err(r.error || '没成功'); }
+  b.textContent = '正在打开…'; ready();
+};
+</script>
+</body>
+</html>

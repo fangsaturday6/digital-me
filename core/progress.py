@@ -2,7 +2,7 @@
 
 办理时智能体调 progress 工具写（状态、一句话结果、做完了、还剩、坑、下一步；外部的东西写指针），
 下一次 run 开头带上它，这件事接着从这里办；每夜整理时补齐今天办过却没写进度的。
-这件事办没办完以进度文件为准，页面上的「事情」是它的视图（talk.Manager._finish 按 done 归到「已处理」）。"""
+这件事办没办完以进度文件为准，正常结束后 done 归到「办完」，dropped 归到「不办」。"""
 import re
 import time
 
@@ -16,9 +16,10 @@ def path(cfg, item_id):
 
 def write(cfg, item, status, result, **more):
     """覆盖写这件事的进度。more 里是 FIELDS 的几项。返回文件路径。"""
+    label = {"done": "办完了", "dropped": "不办了", "doing": "在办"}[status]
     lines = ["---", f"item: {item['id']}", f"title: {' '.join(str(item['title'] or '').split())[:60]}",
              f"status: {status}", f"updated: {time.strftime('%Y-%m-%d %H:%M')}", "---",
-             f"## 状态\n{'办完了' if status == 'done' else '在办'}：{result}"]
+             f"## 状态\n{label}：{result}"]
     for k, name in FIELDS:
         v = str(more.get(k) or "").strip()
         if v:

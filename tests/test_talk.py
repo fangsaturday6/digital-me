@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from core import actions, perms, store, talk, web
+from core import actions, oslib, perms, store, talk, web
 from tests.helpers import FakeConn, add_msg
 from tests.test_web import call, server  # noqa: F401
 
@@ -239,15 +239,15 @@ def test_talk_done_does_not_override_mine(cfg, con):
     m = talk.Manager(cfg)
     con.execute("insert into talks(id,item_id,status) values(7,'t1','stopped')")
     con.commit()
-    m.done[7] = "办好了"
+    m.progress(7, "done", "办好了")
     m._finish(con, 7, "")   # 本人叫停了
     assert store.get_item(con, "t1")["status"] == "open"
     con.execute("update talks set status='running' where id=7")
     con.execute("update items set status='dropped' where id='t1'")
     con.commit()
-    m.done[7] = "办好了"
+    m.progress(7, "done", "办好了")
     m._finish(con, 7, "")
-    assert store.get_item(con, "t1")["status"] == "dropped" and not m.done
+    assert store.get_item(con, "t1")["status"] == "dropped" and not m.outcomes
 
 
 def test_reopen_drops_adopted_feedback(cfg, con):
@@ -261,9 +261,10 @@ def test_reopen_drops_adopted_feedback(cfg, con):
     assert not actions.reopen(con, "m-x")["ok"]
 
 
-def test_page_switches_open_and_done(server):  # noqa: F811
+def test_page_switches_open_done_and_dropped(server):  # noqa: F811
     html = call(server[0], "/")[1]
-    assert 'id="box-open"' in html and 'id="box-done"' in html and "closedItems" in html
+    for box in ("open", "done", "dropped"):
+        assert f'id="box-{box}"' in html and f'data-box="{box}"' in html
 
 
 # ---------- 同一个人在别的会话里说的同一件事 ----------
@@ -279,7 +280,7 @@ def test_open_file_stays_inside_and_never_runs(server, con, cfg, monkeypatch):  
     (work.parent / "secret.txt").write_text("x")
     (work / "link.txt").symlink_to(work.parent / "secret.txt")
     ran = []
-    monkeypatch.setattr(web.subprocess, "run", lambda cmd, **k: ran.append(cmd))
+    monkeypatch.setattr(oslib.subprocess, "run", lambda cmd, **k: ran.append(cmd))
     for n, direct in (("发客户/清单.html", True), ("a.command", False), ("b.zip", False), ("发客户", False)):
         assert call(base, "/api/talks/1/open", {"path": n})[1]["ok"]
         assert (ran[-1][1] != "-R") is direct and ran[-1][-1] == str((work / n).resolve())

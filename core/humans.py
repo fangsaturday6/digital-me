@@ -10,7 +10,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import account, onboard, settings
+from . import account, onboard, oslib, settings
 from . import config as config_mod
 
 NO_RE = re.compile(r"[A-Za-z0-9]{3,20}")
@@ -27,6 +27,8 @@ def _label(user, cmd):
 
 
 def start(cfg, cmds=CMDS, run=_run):
+    if oslib.WIN:      # Windows 上由 core/start.py 看着，几秒内会起来
+        return True
     AGENTS.mkdir(parents=True, exist_ok=True)
     (Path.home() / "Library" / "Logs" / "me").mkdir(parents=True, exist_ok=True)
     ok = True
@@ -40,6 +42,8 @@ def start(cfg, cmds=CMDS, run=_run):
 
 
 def stop(cfg, run=_run):
+    if oslib.WIN:      # 标了停用，core/start.py 会把它停掉
+        return
     for c in ("pull", "report", "serve"):
         label = _label(cfg.user, c)
         (AGENTS / f"{label}.plist").unlink(missing_ok=True)
@@ -150,13 +154,18 @@ def delete(user, root=None, trash=None, stopper=stop):
     if not settings.load(cfg)["disabled"]:
         return {"ok": False, "error": "先停用"}
     stopper(cfg)
-    trash = Path(trash) if trash else Path.home() / ".Trash"
+    trash = Path(trash) if trash else root_trash(cfg) if oslib.WIN else Path.home() / ".Trash"
     trash.mkdir(parents=True, exist_ok=True)
     try:
         shutil.move(str(cfg.home), str(trash / f"me-{user}-{time.strftime('%Y%m%d-%H%M%S')}"))
     except OSError:
         return {"ok": False, "error": "没删成，稍后再试"}
     return {"ok": True}
+
+
+def root_trash(cfg):
+    """Windows 的回收站不能直接往里放文件：挪到 users 旁边的「已删除」。"""
+    return cfg.home.parent.parent / "已删除"
 
 
 def set_auto(user, mode, root=None):

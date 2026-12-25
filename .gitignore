@@ -17,3 +17,5 @@ users/example/claude/
 wecom-inbox/
 .claude/
 docs/img/anthropic-*
+build/
+dist/

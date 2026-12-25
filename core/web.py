@@ -3,7 +3,6 @@ import base64
 import binascii
 import json
 import re
-import subprocess
 import threading
 import traceback
 import time
@@ -11,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import account, actions, autoreply, connectors, engine, humans, rules, settings, distill, feedback, perms, mail_settings, media, meetings, notify, pipeline, proposals, skills, store, talk
+from . import account, actions, connectors, engine, humans, rules, schedules, settings, settings_view, sites, distill, feedback, perms, mail_settings, media, meetings, notify, oslib, pipeline, proposals, skills, store, talk
 from . import cards as cards_mod
 from . import memory as memory_mod
 from .mask import mask
@@ -26,7 +25,7 @@ WEB = Path(__file__).resolve().parent / "webui"
 # 页面和 Agent 用得到的字段；ext_id、conv 这类内部字段不往外给
 ITEM_FIELDS = ("id", "kind", "status", "card", "hint", "title", "where", "to_name", "draft", "action", "ask",
                "auto", "archived", "send_status", "sent_text", "time", "updated_at", "msgs", "orig_title", "link", "run",
-               "source", "person", "parts", "talk", "closed_why", "mem", "replied", "always")
+               "source", "person", "parts", "talk", "closed_why", "ai_done", "mem", "replied", "always")
 THREAD_MSGS = 40   # 对话页一次拉的消息条数
 
 
@@ -107,6 +106,7 @@ def items_json(con, cfg, all_cards=None):
         d["replied"] = replied(con, cfg, it)
         d["parts"] = parts.get(d["id"], [])
         d["talk"] = talk.brief(con, d["id"])
+        d["ai_done"] = it["kind"] == "todo" and it["status"] == "done" and bool(it["ai_done"])
         d["person"] = re.sub(r"^来自 | · [^·]*$", "", it["place"] or "") if it["kind"] == "todo" else it["title"]
         d["mem"] = memory_mod.labels(mems, d.get("mem"))
         d["link"] = d.get("link") if re.match(r"https?://[^\s\"'<>]+$", d.get("link") or "") else ""
@@ -273,6 +273,7 @@ def state_json(con, cfg=None):
             "user": cfg.user if cfg else "", "me": cfg.me if cfg else "", "guest": bool(cfg and cfg.guest),
             "setup": settings.load(cfg)["setup"] if cfg else "",
             "ready": cfg is None or settings.ready(cfg), "settings": settings.to_json(cfg) if cfg else None,
+            "settings_bad": settings_view.bad(cfg) if cfg else [],
             "asks": open_asks(con), "notices": notify.pending(con), "counts": counts(con, cfg)}
 
 
@@ -296,7 +297,7 @@ def reveal(cfg, talk_id):
     d = talk.talk_dir(cfg, talk_id) / "work"
     if not d.is_dir():
         return {"ok": False, "error": "找不到这次办理"}
-    subprocess.run(["open", str(d)], check=False, timeout=10)
+    oslib.open_path(d)
     return {"ok": True}
 
 
@@ -316,7 +317,7 @@ def open_file(cfg, talk_id, path):
     if not found:
         return {"ok": False, "error": "这个文件不在了"}
     direct = p.is_file() and p.suffix.lower() in OPEN_EXT
-    subprocess.run(["open", str(p)] if direct else ["open", "-R", str(p)], check=False, timeout=10)
+    oslib.open_path(p, show_only=not direct)
     return {"ok": True}
 
 
@@ -450,20 +451,21 @@ def make_handler(app):
                 elif self.path == "/api/humans":
                     self._json({"humans": humans.list_json(), "me": app.cfg.user})
                 elif self.path == "/api/settings":
-                    self._json(settings.to_json(app.cfg))
+                    self._json(settings_view.to_json(con, app.cfg, app.cards(), "mail" in app.conns))
                 elif self.path == "/api/rules":
-                    self._json(rules.to_json(app.cfg))
+                    self._json(rules.to_json(app.cfg, con))
                 elif self.path == "/api/account":
                     self._json(account.to_json(app.cfg))
                 elif self.path == "/api/engine":
                     self._json(engine.to_json(app.cfg))
+                elif self.path == "/api/schedules":
+                    self._json(schedules.to_json(con, app.cfg))
+                elif self.path == "/api/sites":
+                    self._json(sites.to_json(app.cfg))
                 elif self.path == "/api/auto":
-                    self._json({"list": autoreply.to_json(con), "auto": settings.load(app.cfg)["auto"]})
+                    self._json(settings_view.auto_view(con, app.cfg))
                 elif self.path == "/api/grants":
-                    cs = app.cards()   # 分类是技能的，显示技能的名字（旧数据迁过来时只记了英文名）
-                    self._json({"grants": [{**g, "kind_label": cs[g["kind"][5:]].title or g["kind_label"]}
-                                           if g["kind"].startswith("card:") and g["kind"][5:] in cs else g
-                                           for g in perms.all_json(app.cfg)]})
+                    self._json({"grants": settings_view.grants(app.cfg, app.cards())})
                 elif self.path == "/api/memory/versions":
                     from . import dream
                     self._json({"versions": dream.versions(app.cfg), "last_dream": dream.last_dream(app.cfg)})
@@ -537,14 +539,14 @@ def make_handler(app):
             if m:
                 user, how = m.groups()
                 if how == "auto":
-                    return humans.set_auto(user, body.get("mode"))
+                    return humans.set_auto(user, "off") if body.get("mode") == "off" else {"ok": False, "error": "请在规则里逐条开启"}
                 if how == "enable":
                     return humans.enable(user)
                 if user == app.cfg.user:
                     return {"ok": False, "error": "先切到别人再操作"}
                 return humans.disable(user) if how == "disable" else humans.delete(user)
             if p == "/api/settings/auto":
-                return settings.set_auto(app.cfg, body.get("mode"))
+                return settings.set_auto(app.cfg, "off") if body.get("mode") == "off" else {"ok": False, "error": "请在规则里逐条开启"}
             if p == "/api/settings/cap":
                 if body.get("name") == "todos" and body.get("on") is False:
                     con = app.con()
@@ -558,21 +560,44 @@ def make_handler(app):
                     app.reload_sources()
                 return r
             if p == "/api/rules":
-                return rules.save(app.cfg, body.get("text"), body.get("base"))
+                return rules.save_items(app.cfg, body.get("items"), body.get("base"))
             if p == "/api/rules/restore":
-                return rules.restore(app.cfg, body.get("id"))
+                return rules.restore(app.cfg, body.get("id"), body.get("base") or "")
             if p == "/api/account":
                 return account.save(app.cfg, body)   # serve 里的拉取线程每轮现查账号，核对过下一轮就开始拉
             if p == "/api/account/test":
                 return account.test_send(app.cfg, app.conns["wecom"]) if "wecom" in app.conns else {"ok": False, "error": "没接企微"}
+            if p == "/api/account/confirm":
+                return account.confirm(app.cfg)
             if p == "/api/engine":
                 return engine.save(app.cfg, body)
             if p == "/api/engine/test":
                 return engine.test(app.cfg)
             if p == "/api/engine/setup":
                 return engine.setup(app.cfg, body)
-            if p == "/api/account/confirm":
-                return account.confirm(app.cfg)
+            if p == "/api/browser/show":
+                return sites.show_browser(app.cfg)
+            if p == "/api/sites":
+                return sites.save(app.cfg, body)
+            m = re.fullmatch(r"/api/sites/([0-9a-f]{8})(/delete|/login)?", p)
+            if m:
+                if m[2] == "/login":
+                    r = sites.login(app.cfg, m[1])
+                    return {"ok": r["ok"], **({"text": r["text"]} if r["ok"] else {"error": r["text"]})}
+                return sites.delete(app.cfg, m[1]) if m[2] else sites.save(app.cfg, body, m[1])
+            m = re.fullmatch(r"/api/schedules(?:/(\d{1,9})(/on|/off|/delete|/run)?)?", p)
+            if m:
+                con, sid = app.con(), int(m[1]) if m[1] else None
+                try:
+                    if m[2] in ("/on", "/off"):
+                        return schedules.switch(con, sid, m[2] == "/on")
+                    if m[2] == "/delete":
+                        return schedules.delete(con, sid)
+                    if m[2] == "/run":
+                        return schedules.run_now(con, sid, app.talks.start)
+                    return schedules.save(con, body, sid)
+                finally:
+                    con.close()
             return None
 
         def _post(self, body):
@@ -730,5 +755,9 @@ def make_handler(app):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = not oslib.WIN      # Windows 上这个选项会让两个程序占同一个端口
+
+
 def make_server(app, port=None):
-    return ThreadingHTTPServer(("127.0.0.1", app.cfg.port if port is None else port), make_handler(app))
+    return Server(("127.0.0.1", app.cfg.port if port is None else port), make_handler(app))

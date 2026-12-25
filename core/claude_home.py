@@ -23,7 +23,7 @@ def path(cfg):
 def render(cfg):
     from . import rules
     profile = cfg.profile().strip()
-    text = rules.load(cfg).strip()
+    text = rules.snapshot(cfg).prompt().strip()
     out = [f"# {cfg.me}的指令", "", "## 个人档案", profile or "（还没写）"]
     if text:
         out += ["", f"## 规则（{cfg.me}写的，是本人的指令，照着办；和档案、技能、记忆有冲突时以规则为准。"

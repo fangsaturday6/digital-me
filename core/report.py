@@ -26,12 +26,13 @@ def _one(s, n=None):
 
 def _done_yesterday(con, m, start, off="1=1"):
     y0 = int(datetime.combine(datetime.fromtimestamp(start).date() - timedelta(days=1), datetime.min.time()).timestamp())
-    rows = con.execute("select * from items where auto=1 and (status='sent' or (kind='todo' and status='done')) "
+    rows = con.execute("select * from items where ((auto=1 and status='sent') "
+                       "or (kind='todo' and status='done' and (ai_done=1 or auto=1))) "
                        "and updated_at>=? and updated_at<? and " + off + " order by updated_at", (y0, start)).fetchall()
     out = [f"## 昨天它自己办完了 {len(rows)} 件"]
     for r in rows[:TOP_DONE]:
         if r["kind"] == "todo":   # 让它去办、自动办完的待办：标题 + 结论第一行
-            first = (r["sent_text"] or "").split("\n")[0]
+            first = (r["closed_why"] or r["sent_text"] or "").split("\n")[0]
             out.append(f"- 办了{_one(m(r['title'] or ''), 20)}：{_one(m(first), SENT_MAX)}")
             continue
         who = r["to_name"] or r["title"] or "对方"

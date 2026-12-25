@@ -1,6 +1,5 @@
 """记忆：一条一个 Markdown 文件，放在 cfg.memory_dir，同目录 MEMORY.md 是索引。
 头信息和 Claude Code 自动记忆兼容：顶层 name / description，下面嵌一个 metadata 块（两格缩进的 key: value）。"""
-import fcntl
 import hashlib
 import json
 import os
@@ -12,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
+from core import oslib
 from core.mask import mask
 
 FM = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.S)
@@ -80,7 +80,7 @@ def _locked(d):
     d.mkdir(parents=True, exist_ok=True)
     fd = os.open(d / LOCK_NAME, os.O_CREAT | os.O_RDWR)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        oslib.lock(fd)
         yield
     finally:
         os.close(fd)
@@ -451,7 +451,7 @@ def reopen_commitment(con, cfg, name):
     """关错了，退回来；对应的跟进待办也一起打开。"""
     if not set_commitment_status(cfg, name, "open"):
         return False
-    con.execute("update items set status='open', updated_at=? where id=? and status in ('done','dropped')",
+    con.execute("update items set status='open', ai_done=0, closed_why='', updated_at=? where id=? and status in ('done','dropped')",
                 (int(time.time()), f"m-{name}"))
     con.commit()
     return True

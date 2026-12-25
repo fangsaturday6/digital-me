@@ -1,13 +1,12 @@
 """技能：一类活一个 Markdown 文件。头信息写 name/title/actions，正文写什么情况算、怎么做、规则、例子。
 放没放权不写在技能里，是权限规则里的 Start(技能)（core/perms.py）。"""
-import fcntl
 import os
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import toolspec
+from . import oslib, toolspec
 
 FM = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.S)
 SUMMARY_LIMIT = 1500
@@ -26,7 +25,7 @@ def _locked(cards_dir):
     d.mkdir(parents=True, exist_ok=True)
     fd = os.open(d / LOCK_NAME, os.O_CREAT | os.O_RDWR)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        oslib.lock(fd)
         yield
     finally:
         os.close(fd)

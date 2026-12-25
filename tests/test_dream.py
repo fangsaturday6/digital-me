@@ -105,6 +105,18 @@ def test_run_end_to_end(cfg, con):
     assert not d.due(con, now) and any("改了" in x for x in logs)
 
 
+def test_revoked_login_blocks_new_dreamer(cfg, con, monkeypatch):
+    _talk(con)
+    calls = []
+    async def reject(*args):
+        calls.append(1)
+        raise RuntimeError("401 OAuth token revoked")
+    monkeypatch.setattr(dream.Dreamer, "_once", reject)
+    for n in range(2):
+        dream.Dreamer(cfg).run(time.time() + n * 86400)
+    assert calls == [1] and dream.engine.paused(cfg)
+
+
 def test_due_and_manager_schedules(cfg, con):
     d = dream.Dreamer(cfg, log=lambda *a: None)
     night = time.mktime(time.strptime("2026-12-11 02:00", "%Y-%m-%d %H:%M"))

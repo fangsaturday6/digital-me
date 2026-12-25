@@ -44,8 +44,10 @@ def _git(d, *args, check=True):
 
 
 def ensure_repo(cfg):
-    """记忆目录不是 git 仓库就建一个，把现状存成第一版。"""
+    """记忆目录不是 git 仓库就建一个，把现状存成第一版。没装 git 的电脑不留版本，别的照常。"""
     d = memory_mod.mem_dir(cfg)
+    if not shutil.which("git"):
+        return d
     if not (d / ".git").exists():
         _git(d, "init", "-q")
         (d / ".gitignore").write_text(f"{memory_mod.LOCK_NAME}\n", encoding="utf-8")
@@ -58,6 +60,8 @@ def snapshot(cfg, msg):
     d = memory_mod.mem_dir(cfg)
     if not (d / ".git").exists():
         return ensure_repo(cfg) and None
+    if not shutil.which("git"):
+        return None
     _git(d, "add", "-A")
     if not _git(d, "status", "--porcelain").stdout.strip():
         return None

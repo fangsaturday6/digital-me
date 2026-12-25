@@ -39,13 +39,13 @@ class Buyer(Connector):
         但只要它从列表里消失过（buyer:gone 标记），再出现就是新的一件事：不管谁关的都重开，并清掉标记。"""
         gone = f"buyer:gone:{iid}"
         if store.meta_get(con, gone) is not None:
-            con.execute("update items set status='open', title=?, action=?, updated_at=? where id=? "
+            con.execute("update items set status='open', ai_done=0, closed_why='', title=?, action=?, updated_at=? where id=? "
                         "and status in ('done','dropped','answered')", (title, action, now, iid))
             con.execute("delete from meta where k=?", (gone,))
             return
         last = con.execute("select outcome from feedback where item_id=? order by id desc limit 1", (iid,)).fetchone()
         if last and last["outcome"] == "bypassed":
-            con.execute("update items set status='open', title=?, action=?, updated_at=? where id=? and status='done'",
+            con.execute("update items set status='open', ai_done=0, closed_why='', title=?, action=?, updated_at=? where id=? and status='done'",
                         (title, action, now, iid))
 
     def pull(self, con, now, log):

@@ -1,4 +1,5 @@
 """python -m core --user <名字> pull|serve|items|cards|proposals|remember "一句话"|memory|memory-done <名字>|dream（整理一次记忆）|memory-edit <名字> '{"text":"…"}'|import-claude-memory <目录>|report
+python -m core start（双击打开用：没人就先开通，有人就都起着）
 python -m core --user <新用户> init --me 姓名 [--at @姓名 ...] [--creds 路径 ...]
 python -m core --user <名字> observe [--days 30] [--retry] | bootstrap | publish-card <技能名> [--yes --hash <sha>] [--replace]"""
 import argparse
@@ -15,6 +16,9 @@ from . import sort as sort_mod
 
 
 def main(argv=None):
+    if (argv if argv is not None else sys.argv[1:])[:1] == ["start"]:   # 双击打开的入口：不用给用户名
+        from . import start
+        return start.main(show="--quiet" not in (argv or sys.argv))
     ap = argparse.ArgumentParser(prog="python -m core", description="me：每个人的数字分身")
     ap.add_argument("--user", required=True, help="users/ 下的目录名")
     ap.add_argument("cmd", choices=["pull", "serve", "items", "cards", "proposals",
@@ -61,7 +65,7 @@ def main(argv=None):
         all_cards, card_errors = cards_mod.load_for(cfg)
         pipeline.run_pull(cfg, conns, all_cards, ask, log, card_errors=card_errors)
     elif a.cmd == "serve":   # 一个进程全包：网页、拉取（每 2 分钟）、分拣、办理、每夜整理记忆、早上日报
-        sys.stdout.reconfigure(line_buffering=True)   # 日志写进 launchd 的日志文件，不要攒在缓冲里
+        sys.stdout.reconfigure(line_buffering=True, encoding="utf-8")   # 日志写进 launchd 的日志文件，不要攒在缓冲里
         app = web.App(cfg, conns, ask)
         srv = web.make_server(app)      # 先占住端口：起不来就别开后台线程
         app.talks.sorter = sort_mod.Sorter(cfg, conns, log=log, wake=app.talks.wake)

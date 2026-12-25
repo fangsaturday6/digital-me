@@ -266,7 +266,7 @@ def test_system_points_to_memory_dir_and_used_line(cfg, con):
     assert e["text"] == "办好了" and e["mem"] == [{"name": a.name, "text": "开权限用浏览器 {x}"}]
 
 
-# ---------- 办完了归到「已处理」：看 progress 工具 ----------
+# ---------- 办完了归到「办完」：看 progress 工具 ----------
 def progress(st, res="11 月工时登了 168 小时", uid="p1"):
     return ("tool", "mcp__me__progress", {"status": st, "result": res}, uid)
 
@@ -282,6 +282,7 @@ def test_done_closes_item_and_follow_up_reopens(cfg, con):
     drive(m, con)
     it = store.get_item(con, "t1")
     assert (it["status"], it["closed_why"]) == ("done", "11 月工时登了 168 小时")
+    assert web.items_json(con, cfg)[0]["ai_done"] is True
     assert [e["kind"] for e in talk.to_json(con, cfg, tid)["events"]][-1] == "note"
     assert con.execute("select status from timers").fetchone()[0] == "cancelled"   # 关了就不再跟进
     assert not m.start("t1")["ok"]   # 没说话不会把关掉的事又办一遍
@@ -289,12 +290,86 @@ def test_done_closes_item_and_follow_up_reopens(cfg, con):
     drive(m, con)
     it = store.get_item(con, "t1")
     assert (it["status"], it["closed_why"]) == ("open", "") and it["reopened_at"]
+    assert web.items_json(con, cfg)[0]["ai_done"] is False
     m.start("t1", "改吧")
     drive(m, con)
     assert store.get_item(con, "t1")["status"] == "done" and actions.reopen(con, "t1")["ok"]
 
 
+def test_ai_done_survives_talk_cleanup(cfg, con):
+    item(con)
+    m = mgr(cfg)
+    Script(m, ["S", progress("done"), ("end",)])
+    m.start("t1")
+    drive(m, con)
+    con.execute("update talks set updated_at=1")
+    con.commit()
+    m.recover()
+    it = web.items_json(con, cfg)[0]
+    assert it["talk"] is None and it["ai_done"] is True
+
+
+@pytest.mark.parametrize("status", ["done", "dropped"])
+def test_new_request_does_not_inherit_previous_progress(cfg, con, monkeypatch, status):
+    item(con)
+    m = mgr(cfg)
+    Script(m, ["S", progress(status), ("end",)], [("say", "还要再查"), ("end",)])
+    save = m.progress
+
+    def follow_up(tid, st, result):
+        save(tid, st, result)
+        if st == status:
+            m.start("t1", "再查一下")
+
+    monkeypatch.setattr(m, "progress", follow_up)
+    m.start("t1")
+    drive(m, con)
+    assert store.get_item(con, "t1")["status"] == "open"
+
+
+def test_follow_up_arriving_at_finish_waits_for_this_round(cfg, con, monkeypatch):
+    item(con)
+    m = mgr(cfg)
+    Script(m, ["S", progress("done"), ("end",)], [("say", "还没改好"), ("end",)])
+    tid = m.start("t1")["talk_id"]
+    finish = m._finish
+    started = []
+
+    def follow_up(db, current, err):
+        monkeypatch.setattr(m, "_finish", finish)
+        m.start("t1", "还有一处要改")
+        started.extend(m.tick(spawn=False))
+        finish(db, current, err)
+
+    monkeypatch.setattr(m, "_finish", follow_up)
+    drive(m, con)
+    assert started == [] and tid not in m.active
+    assert store.get_item(con, "t1")["status"] == "open"
+    assert not inbox.has_pending(con, inbox.part_of("t1"))
+
+
+def test_no_work_needed_is_dropped_and_can_resume(cfg, con):
+    item(con)
+    m = mgr(cfg)
+    Script(m, ["S", progress("done"), progress("dropped", "同事已经处理", "p2"), ("end",)],
+           [progress("done", "已按新要求办好"), ("end",)])
+    tid = m.start("t1")["talk_id"]
+    drive(m, con)
+    it = web.items_json(con, cfg)[0]
+    assert (it["status"], it["closed_why"], it["ai_done"]) == ("dropped", "同事已经处理", False)
+    assert "不办" in talk.to_json(con, cfg, tid)["events"][-1]["text"]
+    assert "不办" in talk.progress_mod.read(cfg, "t1")
+    assert m.start("t1", "改一下")["talk_id"] == tid
+    drive(m, con)
+    assert web.items_json(con, cfg)[0]["ai_done"] is True
+    assert actions.reopen(con, "t1")["ok"]
+    assert actions.finish(con, {}, "t1", "done")["ok"]
+    assert web.items_json(con, cfg)[0]["ai_done"] is False
+
+
 @pytest.mark.parametrize("turn", [
+    [progress("dropped"), ("err", "x")],
+    [progress("dropped"), progress("doing", "还在核实", "p2"), ("end",)],
     [progress("doing"), ("end",)],
     [("say", "办完了，没有要你处理的"), ("end",)],                 # 没报进度的不猜
     [progress("done"), progress("doing", "查出来不对", "p2"), ("end",)],   # 以最后一次为准
@@ -976,3 +1051,29 @@ def test_tools_changed_starts_fresh_session(cfg, con, monkeypatch):
     assert sc.opts[2].resume is None and "改好上传" in sc.prompts[2] and "能带图了" in sc.prompts[2]   # 新会话：资料重新带上
     assert any(e["kind"] == "note" and "另起新会话" in e["text"] for e in talk.to_json(con, cfg, tid)["events"])
     assert (talk.talk_dir(cfg, tid) / "tools.ver").read_text() == "new"
+
+
+def test_talk_only_suggests_connected_browsers(cfg, con, monkeypatch):
+    from core import browser, settings
+    item(con)
+    monkeypatch.setattr(browser, "mcp", lambda work: {"browser": {"command": "node", "args": []}})
+    settings.update(cfg, engine="codex", browser=True)
+    m = mgr(cfg)
+    t = {"id": 1, "session": "", "home": ""}
+    it = store.get_item(con, "t1")
+    opts, _ = m._options(con, t, it)
+    assert "mcp__claude-in-chrome__" not in opts.system_prompt
+    assert "mcp__browser__browser_navigate" in opts.system_prompt
+    assert "mcp__me__login" in opts.system_prompt
+    settings.update(cfg, browser=False)
+    off, _ = m._options(con, t, it)
+    assert "mcp__browser__" not in off.system_prompt and "浏览器已关闭" in off.system_prompt
+
+
+def test_no_login_no_retry(cfg, con):
+    item(con)
+    m = mgr(cfg)
+    Script(m, ["S", ("err", "Not logged in")])
+    m.start("t1")
+    drive(m, con)
+    assert talk.engine.paused(cfg)

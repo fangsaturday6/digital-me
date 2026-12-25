@@ -48,8 +48,13 @@ create table if not exists grants(
   uses int default 0, used_at int, unique(kind, act));
 create table if not exists auto_log(
   id integer primary key autoincrement, item_id text, conv text, channel text, person text, name text,
-  rule text default '', text text default '', status text, msg_key text, ext_id text default '', at int);
+  rule text default '', text text default '', status text, msg_key text, ext_id text default '', at int,
+  rule_id text default '');
 create index if not exists auto_log_person on auto_log(person, at);
+create table if not exists rule_events(
+  id integer primary key autoincrement, rule_id text not null, status text not null, name text, text text,
+  item_id text default '', at int not null);
+create index if not exists rule_events_rule on rule_events(rule_id, at);
 create table if not exists meta(k text primary key, v text);
 create table if not exists notices(id integer primary key autoincrement, title text, body text, item_id text, at integer);
 create table if not exists told(id integer primary key autoincrement, title text, body text, item_id text, at integer);
@@ -57,6 +62,9 @@ create table if not exists events(
   id integer primary key autoincrement, key text unique, part text, kind text, body text default '{}',
   status text default 'pending', tries int default 0, at int, done_at int);
 create index if not exists events_part on events(status, part, id);
+create table if not exists schedules(
+  id integer primary key autoincrement, title text, what text, days text, at text, enabled int default 1,
+  last_due int default 0, last_run int default 0, item_id text default '', note text default '', created_at int);
 create table if not exists timers(
   id integer primary key autoincrement, item_id text, due int, what text, by text default 'agent',
   status text default 'open', at int);
@@ -98,9 +106,10 @@ NEW_COLS = {"messages": {"quoted": "text default ''",   # 邮件回信里引用�
                          "addrs": "text default ''"},   # 邮件的收件人、抄送地址（JSON），办理时给模型挑回给谁
             "items": {"orig_title": "text", "orig_action": "text", "card_by_me": "int default 0",
                       "link": "text default ''", "msg_keys": "text default '[]'", "merged_into": "text default ''",
-                      "closed_why": "text default ''", "reopened_at": "int default 0", "mem": "text default '[]'",
+                      "closed_why": "text default ''", "ai_done": "int default 0", "reopened_at": "int default 0", "mem": "text default '[]'",
                       "people": "text default ''"},   # 这件事里的人和各自身份（分拣时模型看出来的），办理时给智能体看
             "runs": {"mem": "text default '[]'"},
+            "auto_log": {"rule_id": "text default ''"},
             "feedback": {"distilled": "int default 0"},
             "talk_asks": {"remember": "text default ''", "fp": "text default ''", "used": "int default 0"},
             "talks": {"seen": "int default 0", "deferred": "text default ''", "home": "text default ''"},
@@ -119,6 +128,20 @@ def _migrate(con):
                     if "duplicate column" not in str(e).lower():
                         raise
     con.execute("create index if not exists outbox_due on outbox(status, next_at)")   # 旧库补完列才能建
+    con.execute("create index if not exists auto_log_rule on auto_log(rule_id, at)")
+    if not meta_get(con, "migrated:ai_done"):
+        # 旧版正常办完时，同一秒更新事项和对话并写下归档记录。对话清理后仍要保留归类。
+        con.execute("""
+            update items set ai_done=1
+            where kind='todo' and status='done' and closed_why!='' and exists (
+                select 1 from talks t join talk_events e on e.talk_id=t.id
+                where t.id=(select max(id) from talks where item_id=items.id)
+                  and t.status='idle' and t.updated_at=items.updated_at
+                  and e.id=(select max(id) from talk_events where talk_id=t.id)
+                  and e.kind='note' and json_valid(e.body)
+                  and json_extract(e.body,'$.text') in ('办完了，归到「办完」','办完了，归到「已处理」')
+            )""")
+        meta_set(con, "migrated:ai_done", 1)
     # 「已合并」不再是事情的一种状态（docs/ALWAYS-ON.md 第 7 节）：并进来的那几段挪进 item_parts，事情表里只留真正的事
     if con.execute("select 1 from items where status='merged' limit 1").fetchone():
         con.execute("insert or ignore into item_parts(id,item_id,kind,source,conv,channel,card,hint,title,place,action,"

@@ -31,7 +31,9 @@ def load(cfg):
     raw = _read(cfg)
     broken = raw is None
     raw = raw or {}
-    out = {"auto": raw.get("auto") if raw.get("auto") in AUTO else "off",
+    out = {"rule_grants": raw.get("rule_grants") if isinstance(raw.get("rule_grants"), dict) else {},
+           "rules_rev": raw.get("rules_rev"), "rule_version": raw.get("rule_version", ""),
+           "auto": raw.get("auto") if raw.get("auto") in AUTO else "off",
            "disabled": raw.get("disabled") is True or broken, "auto_why": str(raw.get("auto_why") or ""),
            "verified": raw.get("verified") if isinstance(raw.get("verified"), dict) else {},
            "employee_no": str(raw.get("employee_no") or ""),
@@ -77,15 +79,25 @@ def update(cfg, **fields):
 
 
 def write_locked(cfg, **fields):
-    """在 write_lock 内更新设置。"""
+    """同一把锁保护开关和逐条规则的版本检查。停止自动回复后旧授权不能恢复。"""
     raw = _read(cfg) or {}
     merged = {**raw, **fields}
+    if fields.get("auto") in ("off", "shadow") and "rules_rev" in raw:
+        merged = {**merged, "rules_rev": "", "rule_grants": {}}
     d = {k: v for k, v in merged.items() if k != "only"}
     p = path(cfg)
     tmp = p.with_name(f".settings.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.chmod(0o600)
     os.replace(tmp, p)
+
+
+def auto_error(cfg, s):
+    if s["disabled"]:
+        return "账号已停用或设置读取失败"
+    if cfg.guest and not (s["verified"].get("bff") and s["verified"].get("was")):
+        return "先在「账号」里核对身份，并给自己发一条测试消息"
+    return ""
 
 
 def sources(cfg, s=None):
@@ -112,8 +124,8 @@ def set_auto(cfg, mode, why=""):
         return {"ok": False, "error": "请求格式不对"}
     s = load(cfg)
     if mode == "on":
-        if cfg.guest and not (s["verified"].get("bff") and s["verified"].get("was")):
-            return {"ok": False, "error": "先在「账号」里核对身份，并给自己发一条测试消息"}
+        if why_blocked := auto_error(cfg, s):
+            return {"ok": False, "error": why_blocked}
         if s["auto"] == "off":
             return {"ok": False, "error": "先影子运行，看过结果再打开"}
     if mode != "off" and s["disabled"]:

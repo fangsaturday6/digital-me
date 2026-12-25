@@ -1,4 +1,6 @@
-"""会议：只读会议数字人的 Markdown 存档，把每场会的逐句对话变成消息，不看纪要和整理稿。私密会议一律不读。"""
+"""会议：只读会议数字人的 Markdown 存档，把每场会的逐句对话变成消息，不看纪要。私密会议一律不读。
+
+整理稿（改过错字、去过口头禅的对话）只给人看：找待办、引原话用的都是逐句对话。"""
 import hashlib
 import re
 import time
@@ -22,8 +24,8 @@ def _clean(v):
     return v
 
 
-def parse(text):
-    """返回 (frontmatter 字典, 「对话」一节的各行)。没有 frontmatter 返回 (None, [])。"""
+def parse(text, section="对话"):
+    """返回 (frontmatter 字典, 「对话」（或指定的那一节）的各行)。没有 frontmatter 返回 (None, [])。"""
     lines = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if not lines or lines[0].strip() != "---":
         return None, []
@@ -35,10 +37,12 @@ def parse(text):
         i += 1
     if i >= len(lines):
         return None, []
-    out, inside = [], False
+    out, inside, body = [], False, False
     for line in lines[i + 1:]:
         if re.match(r"^##(?!#)", line):
-            inside = line.lstrip("#").strip() == "对话"
+            name = line.lstrip("#").strip()
+            inside = name == section and not body      # 对话后面的任务结果里也可能有同名的标题
+            body = body or name == "对话"
         elif inside and line.strip():
             out.append(line.strip())
     return fm, out
@@ -65,6 +69,26 @@ def utterances(lines, started):
         elif out:
             out[-1][2] += "\n" + line
     return sorted((x for x in out if x[2]), key=lambda x: x[0])
+
+
+def polished(folder, mid, said):
+    """这场会的整理稿，按 (时间, 说话人) 对到逐句对话上：[整理后的文字]，和 said 一一对应。
+    said：库里的 [(时间, 说话人, 话)]。整理稿里去掉了的（只剩口头禅）是空串；
+    没有整理稿、私密、文件已经变了和库里对不上时返回 None。"""
+    try:
+        text = (Path(folder) / f"{mid}.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    fm, lines = parse(text)
+    started = _time((fm or {}).get("started", ""))
+    if started is None or fm.get("private", "").lower() in ("yes", "true", "1") or utterances(lines, started) != [list(x) for x in said]:
+        return None
+    left = {}
+    for t, who, words in utterances(parse(text, "整理稿")[1], started):
+        left.setdefault((t, who), []).append(words)
+    if not left:
+        return None
+    return [left[t, who].pop(0) if left.get((t, who)) else "" for t, who, _ in said]
 
 
 class Meetings(Connector):

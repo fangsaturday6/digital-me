@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 
-from . import inbox, notify, store
+from . import inbox, notify, rule_records, store
 
 GAPS = (60, 300, 1800)   # 第 1、2、3 次重发离上一次多久（秒）
 EVERY = 5
@@ -117,6 +117,11 @@ class Dispatcher:
             return 0
         con.commit()
         a = json.loads(row["args"] or "{}")
+        if why := rule_records.reply_hold(con, self.cfg, row["item_id"], a.get("to") or ""):
+            self._end(con, row, "failed", tries, why, now)
+            con.commit()
+            self.wake()
+            return 1
         try:
             r = talk.say(con, self.cfg, self.conns, row["item_id"], a.get("text"), a.get("to") or "",
                          sleep=self.sleep, mail=a.get("mail"), files=a.get("files") or ())

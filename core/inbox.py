@@ -231,7 +231,7 @@ def _resort(con, msg_key):
 
 
 # ---------- 技能设成「让它自己做」：能办的事自己开办 ----------
-def start_item(con, item_id, note, now=None):
+def start_item(con, item_id, note, now=None, *, context=""):
     """替本人点「去办」：开一个办理对话、写一个 go 事件，serve 里的办理循环接着跑。已经开办过的不动。返回开没开。"""
     now = int(now or time.time())
     if con.execute("select 1 from talks where item_id=?", (item_id,)).fetchone():
@@ -240,5 +240,5 @@ def start_item(con, item_id, note, now=None):
                       (item_id, now, now)).lastrowid
     con.execute("insert into talk_events(talk_id,kind,body,at) values(?,?,?,?)",
                 (tid, "user", json.dumps({"text": note}, ensure_ascii=False), now))
-    put(con, f"auto-go:{item_id}", part_of(item_id), "go", now, text="")
+    put(con, f"auto-go:{item_id}", part_of(item_id), "go", now, text=context)
     return True

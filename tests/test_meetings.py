@@ -208,3 +208,20 @@ def test_api(cfg, con, mdir):
         assert call(base, f"/api/meetings/{MID}/todo", {"text": "办"}, origin="http://evil.test")[0] == 403
     finally:
         srv.shutdown()
+
+
+def test_polished_lines_up_with_raw(cfg, con, mdir):
+    """有整理稿就一起给：对得上原话的那句，去掉了的是空串；文件变了、库还没跟上时只给原话。"""
+    text = MEETING.replace("[10:11:30] 说话人1：整理稿不要", "[10:11:30] 说话人1：我们开始。\n\n[10:12:00] 说话人2：爱丽丝周五前给方案，电话 13812345678。")
+    put(mdir, text)
+    pull(cfg, con)
+    d = meetings.msgs_json(con, cfg, MID)
+    assert d["polished"] and [m["clean"] for m in d["msgs"]] == ["我们开始。", "", "爱丽丝周五前给方案，电话 138****5678。"]
+    assert d["msgs"][0]["text"] == "开始吧"
+    meetings.set_me(con, cfg, MID, "说话人2")                      # 标了哪个是我，照样对得上
+    assert meetings.msgs_json(con, cfg, MID)["polished"]
+    put(mdir, text.replace("开始吧", "那开始"))
+    d = meetings.msgs_json(con, cfg, MID)
+    assert not d["polished"] and "clean" not in d["msgs"][0]
+    put(mdir, text.split("## 整理稿")[0] + "## 对话" + text.split("## 对话")[1])
+    assert not meetings.msgs_json(con, cfg, MID)["polished"]

@@ -10,7 +10,7 @@ import json
 import subprocess
 import time
 
-from . import store
+from . import oslib, store
 from .mask import mask
 
 MAX_LEN = 120
@@ -125,11 +125,11 @@ def send(cfg, title, body, key=None, con=None, runner=subprocess.run, conns=None
         _queue(con, t, b, item, now)
         sent = True
     try:
-        res = sent or runner(["osascript", "-e", f'display notification "{_osa(b)}" with title "me · {_osa(t)}"'],
+        res = sent or oslib.toast(f"me · {t}", b, runner) if oslib.WIN else sent or runner(["osascript", "-e", f'display notification "{_osa(b)}" with title "me · {_osa(t)}"'],
                      check=False, timeout=10, capture_output=True)
         sent = sent or getattr(res, "returncode", 1) == 0     # 返回码不是 0 不算发出，不记去重，下一轮还能再发
         if not sent:
-            log("系统通知没发出去：osascript 返回非 0")
+            log("系统通知没发出去：返回非 0")
     except Exception as e:  # noqa: BLE001
         log(f"系统通知没发出去：{type(e).__name__}")
     n = cfg.extra.get("notify", {})

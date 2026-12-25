@@ -3,17 +3,22 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import config as config_mod
+from .http import http_text
 
 TTL = 86400
 RETRY = 1800
 STALE = 7 * 86400      # 超过这么久没更新成，就当没有
 TOKEN = "ICKEY_OPS_AI_OPS_BFF_TOKEN"
+API = "http://ai-ops-api.ickey.com.cn"      # 没装公司命令行工具时直接连；config.toml [directory] url 能换
+PATHS = {"get-my-info": "/user/staff/get-my-info", "get-user-list": "/user/staff/get-user-list",
+         "get-department-list": "/user/department/get-department-list"}
 
 
 SHARED = ("get-user-list", "get-department-list")     # 只有这两个只读接口能借别人的 Key
@@ -31,13 +36,22 @@ def call(cfg, method, data, key=None, timeout=20):
     key = key or config_mod.creds(_lender(cfg) if method in SHARED else cfg).get("BFF_KEY")
     if not key:
         raise RuntimeError("缺少云坊 Key")
+    path = os.pathsep.join(extra + [os.environ.get("PATH", "")])
+    cli = shutil.which("ickey-ops-cli", path=path)
+    if not cli:
+        url = str(cfg.extra.get("directory", {}).get("url") or API).rstrip("/")
+        return _data(json.loads(http_text("POST", url + PATHS[method], {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                                          data, timeout=timeout)))
     # 命令要调 /usr/sbin/ioreg 解凭证，launchd 的 PATH 里没有这个目录
     env = {**os.environ, "PATH": os.pathsep.join(extra + [os.environ.get("PATH", ""), "/usr/sbin"]), TOKEN: key}
-    p = subprocess.run(["ickey-ops-cli", "ai-ops-bff", "user", method, "--data", json.dumps(data, ensure_ascii=False)],
+    p = subprocess.run([cli, "ai-ops-bff", "user", method, "--data", json.dumps(data, ensure_ascii=False)],
                        capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL)
     if p.returncode:
         raise RuntimeError(f"通讯录命令退出码 {p.returncode}")
-    r = json.loads(p.stdout)["data"]
+    return _data(json.loads(p.stdout)["data"])
+
+
+def _data(r):
     if r.get("err_code") != "Com:Success":
         raise RuntimeError(f"通讯录返回 {r.get('err_code')}")
     return r["data"]

@@ -25,10 +25,14 @@ The architecture follows two Anthropic articles: *Building always-on agents* and
   if they don't reply in time, a timer it set for itself wakes it up to chase them.
 - **Memory**: while working it notes people, procedures, pitfalls and your corrections. Once a night it tidies up
   (fact-checks, merges, drops what is stale). Every tidy-up is versioned, so you can see what changed and roll back in one click.
+- Under **Settings → Rules**, describe how to handle a message and choose whether each rule may send replies automatically. With the switch off, the assistant can still draft a reply and work on tasks under **Permissions**.
 - **Skills**: one Markdown file per kind of task, describing when it applies, how to do it and its rules.
   Your rejections and edits become rule proposals, written in only after you accept them.
 - **Delegation**: after 10 drafts of a kind are accepted unchanged in a row, a "Handle these directly from now on"
   button appears. Click it and that kind of task can be started on its own (outgoing messages still go through the rules).
+- **Scheduled tasks**: write down what to do, on which days and at what time; it does the work when the time comes.
+- **Site accounts**: save an account once and expired logins are handled by the program. The password is never shown
+  to the model; sites that ask for a CAPTCHA still wait for you.
 - **Notifications with restraint**: it only pushes "waiting for your approval" and "something went wrong";
   everything else goes into the daily digest.
 
@@ -77,10 +81,17 @@ Open the port from `config.toml` in your browser (for example `http://127.0.0.1:
 entered on the page's Settings dialog and stored in `~/.config/me/<user>.env` (mode 0600); they never enter the
 repository and are never echoed back to the page.
 
-To keep it running in the background, copy the plists under `users/alice/launchd/` to `~/Library/LaunchAgents/`
-and `launchctl load` them.
+For people who don't code: `.venv/bin/python -m core start` opens a setup page in the browser, then lets you choose the model
+(Claude, a Claude API key, Codex, or WorkBuddy).
 
 For WorkBuddy, open **Settings → Model** and install the [official CLI](https://www.codebuddy.cn/docs/cli/quickstart) using the Install button. This requires Node.js and npm. Sign in with a CLI-enabled account in the terminal, then select WorkBuddy. A small test request uses account credits. The current provider stays active until the test succeeds. To override the default model, set `model` under `[workbuddy]` in your personal `config.toml`. Tools go through me’s permission checks. On macOS the shell tool requires the local Codex CLI for sandboxing.
+
+**Windows**: `python packaging/windows/build.py` produces `dist/me-windows-<date>.zip`; unzip it and double-click `安装.cmd`.
+Nothing else needs to be installed first. Working sessions cannot run shell commands on Windows yet, because Claude's
+command sandbox does not support it.
+
+To keep it running in the background, copy the plists under `users/alice/launchd/` to `~/Library/LaunchAgents/`
+and `launchctl load` them.
 
 ## Message sources
 
@@ -107,8 +118,9 @@ following `core/connectors/base.py` and register it in `REGISTRY` in `core/conne
   only in the background process and the model's shell cannot reach them.
 - **Masking**: keys and phone numbers are masked before anything is sent to the model; add your own patterns
   under `[mask] extra` in `config.toml`.
-- **Outward actions need your approval**: messaging people outside the company, changing live systems or
-  anything involving money always stops and waits for you.
+- **Outward actions need your approval**: working sessions pause before messaging external recipients, changing live systems or
+  handling money. With `external_auto_reply = true` in your personal `[wecom]` section, enabled auto-reply rules
+  also apply to external direct messages and direct mentions in external groups.
 
 ## Layout
 
@@ -118,6 +130,7 @@ core/connectors/   message sources
 core/webui/        the workbench page (a single HTML file)
 core/templates/    templates for setting up a new person
 client/            small macOS client (wraps the workbench as an app)
+packaging/         Windows installer
 tests/             tests
 docs/              design docs and per-phase implementation plans
 users/<person>/    each person's config, profile, skills, memory and data (not committed)

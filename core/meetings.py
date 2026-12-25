@@ -2,6 +2,7 @@
 import hashlib
 import json
 import time
+from pathlib import Path
 
 from . import settings, store
 from .mask import mask
@@ -39,7 +40,8 @@ def list_json(con, cfg):
 
 
 def msgs_json(con, cfg, mid):
-    """整场对话；没有这场返回 None。hit：已经有事从这句看出来。"""
+    """整场对话；没有这场返回 None。hit：已经有事从这句看出来。
+    有整理稿时 polished 为真，每句多一个 clean：整理后的文字，空串是整理时去掉了的口头禅。"""
     rows = rows_of(con, mid)
     if not rows:
         return None
@@ -47,13 +49,18 @@ def msgs_json(con, cfg, mid):
     for it in con.execute("select msg_keys from items where conv=? and status in ('open','done') "
                           "union all select msg_keys from item_parts where conv=?", (f"m:{mid}", f"m:{mid}")):
         hits.update(_keys(it["msg_keys"]))
+    from .connectors.meetings import polished      # 它要用这个模块，放在顶上会绕圈
+    folder = cfg.extra.get("meetings", {}).get("dir")
+    clean = polished(Path(folder).expanduser(), mid, [(r["msg_time"], r["sender_no"], r["content"]) for r in rows]) if folder else None
     speakers = {}
     for r in rows:
         speakers[r["sender_no"]] = speakers.get(r["sender_no"], 0) + 1
-    return {"speakers": [{"name": s, "lines": n} for s, n in sorted(speakers.items(), key=lambda x: -x[1])],
+    return {"polished": clean is not None,
+            "speakers": [{"name": s, "lines": n} for s, n in sorted(speakers.items(), key=lambda x: -x[1])],
             "msgs": [{"key": r["key"], "who": "我" if not r["inbound"] else r["sender"], "mine": not r["inbound"],
                       "time": time.strftime("%H:%M:%S", time.localtime(r["msg_time"])), "t": r["msg_time"],
-                      "text": mask(r["content"], cfg.mask_extra), "hit": r["key"] in hits} for r in rows]}
+                      "text": mask(r["content"], cfg.mask_extra), "hit": r["key"] in hits,
+                      **({"clean": mask(clean[i], cfg.mask_extra)} if clean is not None else {})} for i, r in enumerate(rows)]}
 
 
 def set_me(con, cfg, mid, speaker):
