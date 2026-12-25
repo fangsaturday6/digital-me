@@ -100,13 +100,33 @@ Enable them in `sources` in `users/<person>/config.toml`. Each source is one fil
 | Source | How it reads | How it sends |
 |---|---|---|
 | `wecom` WeCom | WeCom conversation archive (through a company gateway) | WAS sending service, as your own WeCom account |
-| `mail` Email | IMAP, read-only (does not change read status) | SMTP, only after you click Send |
+| `mail` Email | IMAP for the primary account and Chrome or Microsoft Graph for personal Outlook. All preserve read status. | SMTP, manual reply in Outlook Web, or Graph through the original mailbox |
 | `meetings` Meetings | Line-by-line transcripts of local meeting records | Does not send |
 | `buyer` Purchasing assistant | Local API | Does not send |
 
 The WeCom connector was written against the author's company gateway; to use your own setup, change the
 addresses in `core/connectors/wecom.py` and `core/templates/config.toml`. To add a source, write a class
 following `core/connectors/base.py` and register it in `REGISTRY` in `core/connectors/__init__.py`.
+
+### Primary mailbox attachments and images
+
+The workbench shows local image previews and file downloads below the message. Triage and task agents can read attached files, inline images and images embedded in Office documents. Originals stay under `media/mail/` in the user's data directory. The reader does not fetch remote images or run macros. File content may reach the configured model. Images and original binaries are not redacted.
+
+Supported formats include PNG, JPEG, GIF, WebP, plain text, common Office documents and PDF. The reader extracts text from XLSX, XLSM, DOCX and PPTX where possible. Text PDFs need local `pdftotext`. Scanned PDFs and legacy Office documents may have no text preview. Limits are 30 MB per encoded message, 20 MB per file and 24 items totaling up to 40 MB including embedded images.
+
+### Adding personal Outlook
+
+On your own computer, open **Settings → Account → Outlook → Add**. The existing mailbox remains your primary account.
+
+**Signed-in Chrome on macOS.** Keep the [Outlook inbox](https://outlook.live.com/mail/) open with its folder pane expanded. Choose the Chrome connection in me. If prompted, review `chrome://inspect/#remote-debugging`. Chrome grants debugging access across the entire browser session, including other sites and sign-in data. me reads Outlook mail pages only and does not export cookies or save browser tokens. Pausing or disconnecting Outlook releases the connection. Reconnect after restarting Chrome or me.
+
+Web mode checks the latest message in each visible conversation from the past three days, up to 100 entries per list. It uses Outlook’s built-in download command in a temporary background tab to read the message body, attachments and embedded images. Text is limited to 200,000 characters and links are masked. The primary mailbox file limits apply. Remote images stay blocked. Scrolling, conversation grouping, language and page changes can limit coverage.
+
+In the Outlook account settings, sync and expand a recent message to view its contents. Each sync attempts up to five downloads. Pending messages show a summary indicator and are retried automatically. New messages enter AI triage and drafting once the original is available. The reader tries to filter codes and login links. Automated notifications do not start tasks. Upgrading an existing summary preserves its processing status. To reply, copy the draft and check the original thread in Outlook before sending.
+
+**Optional Microsoft Graph connection.** The deployment needs a [Microsoft Entra app registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) supporting personal Microsoft accounts. Under **Mobile and desktop applications**, register `http://localhost/outlook/callback`. Add delegated Graph permissions `User.Read`, `Mail.Read` and `Mail.Send`. The app requests `offline_access` for renewal. Enter its client ID in Settings or set `client_id` under `[outlook]` in the user's `config.toml`. No client secret is needed.
+
+Sign in with Microsoft and grant access. The first sync covers three days of Inbox and Sent Items. The configured AI processes mail for drafts and tasks. Personal mail needs confirmation before sending or starting work. Both accounts share the workspace database, local reports and memory. Pausing Outlook also blocks sending. Disconnecting removes the local refresh token from `~/.config/me/<user>.outlook.json` and preserves history. You can also [revoke consent at Microsoft](https://account.live.com/consent/Manage).
 
 ## Security
 

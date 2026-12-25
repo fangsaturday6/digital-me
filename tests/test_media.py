@@ -1,4 +1,6 @@
 import hashlib
+import io
+import zipfile
 
 import pytest
 
@@ -88,7 +90,7 @@ def test_fetch_image_default_uses_http_bytes(mcfg, monkeypatch):
 
 def test_media_url_and_file_name():
     assert media.media_url(PREFIX + "a.png") == PREFIX + "a.png"
-    assert media.media_url('{"url": "%sa.png"}' % PREFIX) == PREFIX + "a.png"
+    assert media.media_url(f'{{"url": "{PREFIX}a.png"}}') == PREFIX + "a.png"
     assert media.media_url("没有地址") is None
     assert media.file_name(PREFIX + "d/%E6%8A%A5%E4%BB%B7%E5%8D%95.xlsx?x=1") == "报价单.xlsx"
     assert media.file_name("乱七八糟") == "乱七八糟"
@@ -107,10 +109,6 @@ def test_default_download_passes_allow_check(mcfg, monkeypatch):
 
 
 # ---------- 来信文件（Excel、Word、PDF 这类） ----------
-import io
-import zipfile
-
-
 def xlsx_bytes(rows, sheet="权限"):
     """最小的 xlsx：一张表，字符串走共享字符串，数字直接写。"""
     strings, cells = [], []
@@ -178,4 +176,74 @@ def test_to_text_reads_xlsx_and_docx(tmp_path):
     bad = tmp_path / "c.xlsx"
     bad.write_bytes(b"PK\x03\x04" + "坏的".encode())
     assert media.to_text(bad) is None
-    assert media.to_text(tmp_path / "d.pdf") is None       # PDF 让模型自己读
+    assert media.to_text(tmp_path / "d.pdf") is None
+
+
+def _sheet(tmp_path, xml, repeat=False):
+    path = tmp_path / "table.xlsx"
+    with zipfile.ZipFile(io.BytesIO(xlsx_bytes([["原文"]]))) as old, zipfile.ZipFile(path, "w") as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name.endswith("/sheet1.xml"):
+                data = ("<sheetData>" + xml + "</sheetData>").encode()
+            if name == "xl/workbook.xml" and repeat:
+                data = data.replace(b"</sheets>", b'<sheet name="copy" r:id="rId1"/></sheets>')
+            new.writestr(name, data)
+    return path
+
+
+def test_xlsx_limits_columns_and_repeated_sheets(tmp_path, monkeypatch):
+    x = _sheet(tmp_path, '<row><c r="XFE1"><v>42</v></c></row>')
+    assert media.to_text(x) is None
+    x = _sheet(tmp_path, '<row><c r="A1" t="s"><v>0</v></c></row>', repeat=True)
+    assert media.to_text(x).count("原文") == 1
+    monkeypatch.setattr(media, "MAX_TEXT", 6)
+    assert media.to_text(x) == "## 工作表\n……（太长，后面截掉了）"
+
+
+def test_office_limits_unpacked_xml_and_entities(tmp_path, monkeypatch):
+    d = tmp_path / "a.docx"
+    with zipfile.ZipFile(d, "w") as z:
+        z.writestr("word/document.xml", '<!DOCTYPE p [<!ENTITY x "abc">]><p><t>&x;</t></p>')
+    assert media.to_text(d) is None
+    with zipfile.ZipFile(d, "w") as z:
+        z.writestr("word/document.xml", "<p>" + "<r>" * 200 + "<t>x</t>" + "</r>" * 200 + "</p>")
+    assert media.to_text(d) is None
+    d.write_bytes(docx_bytes(["很长" * 20]))
+    monkeypatch.setattr(media, "MAX_XML_TOTAL", 100)
+    assert media.to_text(d) is None
+    monkeypatch.setattr(media, "MAX_XML_TOTAL", 10000)
+    monkeypatch.setattr(media, "MAX_PART", 20)
+    assert media.to_text(d) is None
+
+
+def test_pptx_slide_text(tmp_path):
+    p = tmp_path / "报告.pptx"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("ppt/slides/slide10.xml", "<p><t>总结</t></p>")
+        z.writestr("ppt/slides/slide2.xml", "<p><t>概</t><t>览</t></p>")
+    text = media.to_text(p)
+    assert text.index("概览") < text.index("总结")
+
+
+def test_pdf_text_optional_and_bounded(tmp_path, monkeypatch):
+    import shutil
+
+    f = tmp_path / "-a b.pdf"
+    f.write_bytes(b"%PDF-1.7")
+    tool = tmp_path / "pdftotext"
+    monkeypatch.setattr(shutil, "which", lambda *args, **kwargs: str(tool))
+    assert media.to_text(f) is None
+    tool.write_text("#!/bin/sh\nprintf '报价清单'")
+    tool.chmod(0o700)
+    assert media.to_text(f) == "报价清单"
+    tool.write_text("#!/bin/sh\nprintf '  '\n")
+    assert media.to_text(f) is None
+    tool.write_text("#!/bin/sh\nexit 1\n")
+    assert media.to_text(f) is None
+    monkeypatch.setattr(media, "MAX_TEXT", 2)
+    tool.write_text("#!/bin/sh\nprintf '12345678901234567890'")
+    assert media.to_text(f) == "12\n……（太长，后面截掉了）"
+    monkeypatch.setattr(media, "PDF_TIMEOUT", 0.1)
+    tool.write_text("#!/bin/sh\nexec sleep 2\n")
+    assert media.to_text(f) is None

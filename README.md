@@ -87,13 +87,40 @@ Windows 上办理对话暂时不能运行命令（Claude 的命令沙箱不支�
 | 来源 | 怎么读 | 怎么发 |
 |---|---|---|
 | `wecom` 企业微信 | 企业微信会话存档（经公司网关） | WAS 发送服务，用本人自己的企微 |
-| `mail` 邮件 | IMAP 只读（不改已读状态） | SMTP，只在你点了发送之后 |
+| `mail` 邮件 | 主邮箱用 IMAP，个人 Outlook 用 Chrome 网页或 Microsoft Graph，均不改变已读状态 | 主邮箱用 SMTP，Outlook 网页手动发送或通过 Graph 回复 |
 | `meetings` 会议 | 本机会议记录的逐句对话 | 不发 |
 | `buyer` 采购数字人 | 本机接口 | 不发 |
 
 企业微信这一路是按作者公司的内部网关写的，换成你自己的环境要改 `core/connectors/wecom.py` 和
 `core/templates/config.toml` 里的地址。加一个新来源：照 `core/connectors/base.py` 写一个类，
 在 `core/connectors/__init__.py` 的 `REGISTRY` 里登记一行。
+
+### 主邮箱的附件和图片
+
+工作台在邮件正文下显示本地图片和附件下载链接。分拣和办理时，AI 可以读取这封信的附件、正文内嵌图及 Office 文件内的图片。原件存在个人数据目录的 `media/mail/`，不自动加载外链图片，不运行宏。文件内容可能交给当前模型，图片和二进制原件不做文字打码。
+
+支持 PNG、JPEG、GIF、WebP、文本及常见 Office、PDF 文件。XLSX、XLSM、DOCX、PPTX 会尝试提取文字，文字 PDF 需要本机有 `pdftotext`。扫描 PDF 和老版 Office 文件可能只有原件。单封邮件含编码最多 30 MB，单个文件最多 20 MB，每封最多 24 项，含内嵌图合计最多 40 MB。超限或无法读取时会提示原因。
+
+### 同时使用主邮箱和个人 Outlook
+
+在自己电脑的「设置 → 账号 → Outlook 邮箱 → 添加」中连接。原来的「邮箱」仍是主邮箱。
+
+**使用已登录的 Chrome（Mac）**。在日常 Chrome 打开 [Outlook 收件箱](https://outlook.live.com/mail/)，保持文件夹栏展开，点「连接当前 Chrome」。若浏览器尚未开放调试入口，按提示到 `chrome://inspect/#remote-debugging` 设置。Chrome 的授权覆盖整个浏览器会话，可能访问其他网站和登录数据。me 只对 Outlook 邮件页执行读取脚本，不导出 Cookie 或保存浏览器令牌。暂停或断开 Outlook 会释放连接，重启 Chrome 或 me 后需要重新连接。
+
+网页模式读取最近 3 天内可见会话的最新邮件，每个列表最多检查 100 条。me 会在临时后台页用 Outlook 自带的下载功能取得原信，提取正文、附件和内嵌图。正文最多保留 20 万字符，链接会被遮盖。附件范围和大小限制与主邮箱相同，不自动加载外链图片。滚动位置、折叠会话、语言和网页改版可能影响读取。
+
+在「设置 → 账号 → Outlook 邮箱」点「立即同步」，最近的来信可点「查看原文」。每轮最多尝试下载 5 封，待补全的邮件标为「仅摘要」，自动重试。新信取得原文后才交给当前模型整理和拟稿。系统会尝试过滤验证码和登录链接，自动通知不触发办理。已有摘要补全后保留处理状态。回复时点「复制并打开 Outlook」，核对原信后粘贴发送。
+
+**可选的 Microsoft Graph 接入**。需要独立的微软应用授权。
+
+1. 首次部署需在有注册权限的 [Microsoft Entra 目录](https://learn.microsoft.com/zh-cn/entra/identity-platform/quickstart-register-app)注册支持个人 Microsoft 帐户的应用。目录可以由部署者管理，使用者只需要应用程序（客户端）ID。
+2. 在「身份验证」中添加「移动和桌面应用程序」，重定向 URI 填 `http://localhost/outlook/callback`。本机运行时自动带上工作台端口，微软对 [localhost 的端口](https://learn.microsoft.com/zh-cn/entra/identity-platform/reply-url#localhost-exceptions)允许动态匹配。
+3. 选择 Microsoft Graph 委托权限 `User.Read`、`Mail.Read`、`Mail.Send`。me 还会请求 `offline_access` 来续期。在工作台填应用 ID，或在个人 `config.toml` 的 `[outlook]` 下设置 `client_id`。无需客户端密钥。
+4. 点「登录微软账号」，选择个人邮箱并授权。首次同步最近 3 天的收件箱和已发送邮件。邮件正文会交给当前模型整理、拟稿，附件只标记有无。系统会尝试跳过群发、自动通知和验证码邮件。
+
+Outlook 的草稿由本人确认后发送，个人待办手动开办。暂停同步时也停用该账户发信。账号切换或断开后，旧邮件不会借用主邮箱发出。个人邮件不会作为公司审批依据，相关提醒只留在本机。两个邮箱共用当前工作台的本地数据库、日报和记忆。
+
+Graph 刷新令牌保存在 `~/.config/me/<用户>.outlook.json`，macOS 文件权限为 0600。断开连接会移除本机令牌并保留历史。如需撤销微软端许可，在[微软账号应用管理](https://account.live.com/consent/Manage)中移除应用。
 
 ## 安全
 

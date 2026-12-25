@@ -63,6 +63,16 @@ button{font:inherit;cursor:pointer}
 .set-more{padding:16px 0 20px;border-bottom:1px solid var(--line)}.set-acts{display:flex;justify-content:flex-end;gap:8px}
 #dlg-settings h3{margin:28px 0 4px;font-size:13px;font-weight:600;color:var(--faint)}#dlg-settings .ask{margin-bottom:12px}
 #set-nav-close{display:none}
+#outlook-more .meta{line-height:1.75;overflow-wrap:anywhere}
+#outlook-more a{color:var(--accent)}
+#outlook-more ol{margin:8px 0 0;padding-left:22px}
+#outlook-preview{list-style:none;padding:0;margin:0}
+#outlook-preview li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+#outlook-preview li>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#outlook-preview .unread{font-weight:600}
+#outlook-preview summary{margin-top:5px;color:var(--accent)}
+#outlook-preview pre{overflow-wrap:anywhere;max-height:45vh;overflow:auto;line-height:1.6}
+#outlook-preview .mail-file{display:block;width:fit-content}
 input.switch{appearance:none;-webkit-appearance:none;flex:none;width:42px;height:24px;padding:0;margin:0;border:0;border-radius:999px;background:var(--faint);position:relative;cursor:pointer;transition:background .15s}input.switch::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
 input.switch:checked{background:var(--accent)}input.switch:checked::after{transform:translateX(18px)}input.switch:disabled{opacity:.45;cursor:default}input.switch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){input.switch,input.switch::after{transition:none}}
@@ -150,6 +160,10 @@ main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;backgrou
 .msg.me .bubble{background:var(--accent);border-color:transparent;color:var(--on-accent);border-radius:14px 4px 14px 14px}
 .msg.unsure .bubble{background:var(--bad-bg);color:var(--bad);border:1px dashed var(--bad-line)}
 .pic img{display:block;max-width:220px;max-height:220px;border-radius:10px;border:1px solid var(--line)}
+.mail-file{margin-top:5px;max-width:100%;overflow-wrap:anywhere;color:var(--accent);font-size:13px}
+.mail-file.pic img{max-width:min(220px,100%)}
+.mail-file:not(.pic){padding:7px 11px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+span.mail-file{color:var(--muted)}
 .compose{flex:none;background:var(--surface);border-top:1px solid var(--line);padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px}
 .compose textarea{width:100%;min-height:76px;max-height:40vh;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft);color:var(--text);font:inherit;font-size:14.5px}
 .compose textarea:focus{outline:none;border-color:var(--accent);background:var(--surface)}
@@ -572,6 +586,44 @@ details pre{white-space:pre-wrap;background:var(--soft);border-radius:10px;paddi
           <div class="field"><label for="mail-smtp-host">发信（SMTP）</label><input id="mail-smtp-host" maxlength="256"></div></div></details>
         <div class="set-acts"><button id="mail-cancel" class="btn" type="button" data-more="mail">取消</button><button id="mail-save" class="btn primary" type="submit">保存</button></div></div>
     </form>
+    <form id="outlook-form" autocomplete="off" hidden>
+      <div class="set-row"><div class="grow"><div>Outlook 邮箱</div><div id="outlook-now" class="meta" role="status"></div></div>
+        <button id="outlook-edit" class="btn" type="button" data-more="outlook" aria-expanded="false" aria-controls="outlook-more">添加</button>
+        <input id="outlook-enabled" class="switch" type="checkbox" role="switch" aria-label="同步 Outlook 邮件" hidden></div>
+      <div id="outlook-error" class="ask bad" role="alert" hidden></div>
+      <div id="outlook-more" class="set-form set-more" hidden>
+        <div id="outlook-chrome" class="set-form">
+          <div class="meta">请在这台电脑的 Chrome 中保持 <a href="https://outlook.live.com/mail/" target="_blank" rel="noopener noreferrer">Outlook 网页</a>打开并登录。Chrome 的调试权限覆盖整个浏览器会话，包括其他网站的数据。me 仅操作 Outlook 邮件页。</div>
+          <div class="meta">me 通过 Outlook 网页自带的下载功能读取可见会话的最新邮件全文、附件和内嵌图片，供当前 AI 整理待办和拟稿。无法下载时仅保留摘要。不会标为已读，也不会自动加载外链图片。发送需在 Outlook 网页确认。</div>
+          <div id="outlook-stats" class="meta" role="status" hidden></div>
+          <ul id="outlook-preview" aria-label="最近同步的 Outlook 邮件" hidden></ul>
+          <div class="set-acts">
+            <button id="outlook-browser" class="btn primary" type="button">连接当前 Chrome</button>
+            <button id="outlook-sync" class="btn primary" type="button" hidden>立即同步</button>
+          </div>
+        </div>
+        <details id="outlook-graph"><summary>使用微软 API 连接</summary>
+          <div class="stack-gap">
+            <div class="meta">授权 me 读取和发送邮件。首次同步最近 3 天的收件箱和已发送邮件，交给当前 AI 模型整理待办、拟写回复。</div>
+            <details id="outlook-setup"><summary>微软应用设置</summary>
+              <div class="stack-gap">
+                <div class="field"><label for="outlook-client">应用程序（客户端）ID</label>
+                  <input id="outlook-client" maxlength="36" spellcheck="false" placeholder="只填应用 ID，请勿填写密码或密钥"></div>
+                <div class="meta">首次使用需注册一次应用，已有应用可直接填 ID。
+                  <ol><li>打开 <a href="https://entra.microsoft.com/" target="_blank" rel="noopener noreferrer">Microsoft Entra</a> 的「应用注册」，新注册支持个人 Microsoft 帐户的应用。</li>
+                    <li>在「身份验证」中添加「移动和桌面应用程序」，重定向 URI 填 <code>http://localhost/outlook/callback</code>。</li>
+                    <li>添加 Microsoft Graph 委托权限 User.Read、Mail.Read、Mail.Send，复制「概述」中的应用程序 ID。</li></ol>
+                </div>
+              </div>
+            </details>
+            <div id="outlook-wait" class="meta" hidden>请在浏览器里完成授权。<a id="outlook-link" target="_blank" rel="noopener noreferrer" hidden>打开微软登录页</a></div>
+            <div class="set-acts"><button id="outlook-login" class="btn primary" type="submit">登录微软账号</button></div>
+          </div>
+        </details>
+        <div id="outlook-note" class="meta" hidden>更换连接方式前请先断开。断开后保留已同步的邮件和待办。</div>
+        <div class="set-acts"><button id="outlook-disconnect" class="btn left" type="button" hidden>断开连接</button></div>
+      </div>
+    </form>
   </section>
 
   <section id="set-engine" aria-label="模型" hidden><form id="engine-form" autocomplete="off" novalidate>
@@ -658,7 +710,7 @@ const S = {items: [], state: {}, proposals: [], memory: {people: [], commitments
   tab: 'todos', sel: null, open: false, thread: {id: null, msgs: null}, shown: {head: '', msgs: '', compose: ''}, stick: true};
 const REASONS = {'reject-not-mine': '不是我的事', 'reject-done': '已经办了', 'reject-misread': '理解错了', 'reject-no-reply': '不用回'};
 const LABEL = {open: '待处理', sending: '发送中', sent: '已发出', unknown: '结果未确认', done: '办完了', dropped: '不办了'};
-const app = i => i.source === 'mail' ? '邮箱' : '企微';   // 本人在哪里看、在哪里回
+const app = i => i.outlook ? 'Outlook' : i.source === 'mail' ? '邮箱' : '企微';   // 本人在哪里看、在哪里回
 const label = i => i.status === 'answered' ? (i.replied ? `已在${app(i)}回` : '不用回') : (LABEL[i.status] || i.status);
 const icon = (d, w = 18) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const CHECK = '<svg class="check" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -725,14 +777,15 @@ function pendingItems() {
   const rank = i => i.status === 'unknown' ? 0 : (i.ask ? 1 : 2);
   return open.sort((a, b) => rank(a) - rank(b) || (b.updated_at || 0) - (a.updated_at || 0));
 }
-function convs() {   // 待回的话按人（item.title）归并；每组先处理结果未确认的，再处理要拍板的，再按新旧
+const replyKey = i => i.outlook ? 'o:' + i.id : 't:' + (i.title || i.id);
+function convs() {   // Outlook 单独按会话显示，避免同人同题的公司邮件共用一个回复入口
   const groups = new Map();
   pendingItems().filter(i => i.kind === 'reply').forEach(i => {
-    const k = i.title || i.id;
+    const k = replyKey(i);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(i);
   });
-  return [...groups].map(([key, items]) => ({key, name: key, items, item: items[0],
+  return [...groups].map(([key, items]) => ({key, name: items[0].title || items[0].id, items, item: items[0],
     bad: items.some(i => i.status === 'unknown'), ask: items.some(i => i.ask && i.status !== 'unknown')}));
 }
 function repliedConvs() {   // 回过的话一条一行，新的在前
@@ -843,6 +896,14 @@ function threadMsgs(c) {
   const i = c.item;
   return S.thread.id === i.id && S.thread.msgs ? S.thread.msgs : (i.msgs || []);
 }
+function mailFilesHtml(m) {
+  return (m.attachments || []).map(f => {
+    if (f.error) return `<span class="mail-file">${esc(f.name)}（${esc(f.error)}）</span>`;
+    if (!/^\/mail-files\/[0-9a-f]{40}\/\d{1,3}$/.test(f.url) || f.url.split('/')[2] !== m.key) return '';
+    const body = f.image ? `<img src="${esc(f.url)}" alt="${esc(f.name)}" loading="lazy">` : `下载 ${esc(f.name)}`;
+    return `<a class="mail-file${f.image ? ' pic' : ''}" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
+  }).join('');
+}
 function bubbles(msgs, key) {
   let prev = 0, at = '', out = '';
   msgs.forEach(m => {
@@ -853,7 +914,7 @@ function bubbles(msgs, key) {
     const from = !m.mine && m.who && m.who !== key ? `<span class="from">${esc(m.who)}</span>` : '';
     const body = m.image ? `<a class="pic" href="${esc(m.image)}" target="_blank" rel="noopener"><img src="${esc(m.image)}" alt="图片" loading="lazy"></a>`
       : `<div class="bubble">${esc(m.text)}</div>`;
-    out += `<div class="msg ${m.mine ? 'me' : 'them'}${m.hit ? ' hit' : ''}">${from}${body}</div>`;
+    out += `<div class="msg ${m.mine ? 'me' : 'them'}${m.hit ? ' hit' : ''}">${from}${body}${mailFilesHtml(m)}</div>`;
   });
   return out;
 }
@@ -893,7 +954,9 @@ function composeHtml(c) {
     <div class="compose-acts">
       <button id="${id}-drop" class="btn ghost" type="button" data-act="reject" data-id="${id}">驳回</button>
       ${i.always && i.card ? `<button id="${id}-always" class="btn" type="button" data-act="always" data-id="${id}">以后这类直接办</button>` : ''}
-      ${i.to_name
+      ${i.outlook === 'browser'
+        ? `<button id="${id}-copy" class="btn primary" type="button" data-act="copy" data-id="${id}"${text.trim() ? '' : ' disabled'}>复制并打开 Outlook</button>`
+        : i.to_name
         ? `<button id="${id}-send" class="btn primary" type="button" data-act="send" data-id="${id}"${text.trim() ? '' : ' disabled'}>以${esc(S.state.me || '我')}发送</button>`
         : `<button id="${id}-copy" class="btn primary" type="button" data-act="copy" data-id="${id}"${text.trim() ? '' : ' disabled'}>复制去${app(i)}回</button>`}
     </div></div>`;
@@ -1228,7 +1291,7 @@ async function openNotice(id) {   // 点系统通知进来：回话跳到那个�
   if (i.kind !== 'reply') return openItem(id);
   S.tab = 'replies'; if (location.hash !== '#replies') location.hash = 'replies';
   S.rbox = i.replied ? 'done' : 'open';
-  renderTabs(); selectConv(i.replied ? i.id : (i.title || i.id));
+  renderTabs(); selectConv(i.replied ? i.id : replyKey(i));
 }
 function userHtml(e) {   // 本人说的话；带的附件去掉文字里的标记，单独一排，点了打开
   const files = e.files || [], text = files.length ? e.text.replace(/\n?(\[附件：[^\]]*\])+$/, '') : e.text;
@@ -1437,7 +1500,7 @@ function cardOptions(sel, cur) {
 function logHtml(i) {
   return (i.msgs || []).map(m => `<li class="${m.mine ? 'mine' : ''}"><span class="meta">${esc(m.who)} · ${esc(m.time)}</span>${m.image
     ? `<a href="${esc(m.image)}" target="_blank" rel="noopener"><img src="${esc(m.image)}" alt="图片" loading="lazy"></a>`
-    : `<span class="bubble">${esc(m.text)}</span>`}</li>`).join('');
+    : `<span class="bubble">${esc(m.text)}</span>`}${mailFilesHtml(m)}</li>`).join('');
 }
 async function changeCard(i, card) {
   if (card === (i.card || '')) return true;
@@ -1824,7 +1887,7 @@ async function setCap(t) {
 }
 function keyTag(x, guest) { return x.ok ? '<span class="autotag on">通过</span>' : x.has ? `<span class="autotag${guest ? ' bad' : ''}">没核对</span>` : '<span class="autotag bad">没填</span>'; }
 function fold(k, open) {   // 账号里的一行就地展开、收起；收起不清空
-  const id = k === 'mail' ? 'mail' : 'account-' + k, b = $(id + '-edit');
+  const id = ['mail', 'outlook'].includes(k) ? k : 'account-' + k, b = $(id + '-edit');
   $(id + '-more').hidden = !open; b.setAttribute('aria-expanded', String(open)); b.textContent = open ? '收起' : b.dataset.t || '填写';
 }
 async function loadAccount() {
@@ -1837,7 +1900,8 @@ async function loadAccount() {
   $('account-test-row').hidden = !(a.bff.ok && a.was.has && !a.was.ok); $('account-confirm').hidden = !a.was.tested;
   $('account-test').textContent = `用${a.me}的企微发给${a.me}自己`; $('account-confirm').textContent = `${a.me}的企微收到了`;
   $('mail-form').hidden = !S.state.mail;
-  if (S.state.mail) await loadMail();
+  $('outlook-form').hidden = !S.state.mail || a.guest;
+  if (S.state.mail) await Promise.all([loadMail(), !a.guest && loadOutlook()]);
 }
 
 /* ---------- 模型、定时任务、网站账号 ---------- */
@@ -1959,13 +2023,13 @@ function bindSetup() {
   };
   twice('site-delete', async () => { const r = await post(`/api/sites/${E.site}/delete`, {}); if (!r.ok) return showErr('site-error', r); E.site = null; await reloadState(); settingsBack(); });
 }
-function twice(id, fn) {   // 删除点两下：第一下变成「确定删除」，3 秒不点就变回来
+function twice(id, fn, label = '删除') {   // 第一下变成「确定…」，3 秒不点就变回来
   const b = $(id);
-  function reset() { clearTimeout(b.deleteTimer); b.deleteTimer = 0; b.textContent = '删除'; }
+  function reset() { clearTimeout(b.deleteTimer); b.deleteTimer = 0; b.textContent = label; }
   reset();
   b.onclick = () => {
     if (b.deleteTimer) { reset(); return fn(); }
-    b.textContent = '确定删除'; b.deleteTimer = setTimeout(reset, 3000);
+    b.textContent = '确定' + label; b.deleteTimer = setTimeout(reset, 3000);
   };
 }
 async function accountDo(b, path, body, busy) {
@@ -1984,6 +2048,12 @@ function bindPeople() {
   $('mail-form').onsubmit = saveMail; $('mail-more').addEventListener('input', () => { S.mailDirty = true; });
   $('mail-cancel').onclick = () => { S.mailDirty = false; loadMail(); };
   $('mail-enabled').onchange = switchMail;
+  $('outlook-form').onsubmit = e => { e.preventDefault(); changeOutlook('login', {client_id: $('outlook-client').value.trim()}); };
+  $('outlook-browser').onclick = () => changeOutlook('browser', {});
+  $('outlook-sync').onclick = () => changeOutlook('sync', {});
+  $('outlook-enabled').onchange = e => changeOutlook('enable', {enabled: e.target.checked});
+  twice('outlook-disconnect', () => changeOutlook('disconnect', {}), '断开连接');
+  $('dlg-settings').addEventListener('close', () => clearTimeout(O.timer));
   $('human-new').onclick = () => swap('dlg-human-new', () => showErr('human-error', null));
   $('human-form').onsubmit = async e => {
     e.preventDefault();
@@ -2006,6 +2076,138 @@ function bindPeople() {
   };
   $('account-test').onclick = async e => { const r = await accountDo(e.currentTarget, '/api/account/test', {}, '正在发…'); if (r.ok) toast('发出了'); await loadAccount(); };
   $('account-confirm').onclick = async e => { const r = await accountDo(e.currentTarget, '/api/account/confirm', {}, '正在记…'); if (r.ok) toast('账号接好了'); await reloadState(); await loadAccount(); };
+}
+
+/* Outlook 与原邮箱分开操作。授权页只交给系统浏览器，工作台轮询登录结果。 */
+const O = {timer: 0, seq: 0, busy: false, pending: false};
+const OUTLOOK = '/api/settings/outlook';
+function outlookDetail(m) {
+  const details = document.createElement('details'), label = document.createElement('summary'), body = document.createElement('div');
+  label.textContent = m.full ? '查看原文' : '查看摘要';
+  details.append(label, body);
+  details.ontoggle = async () => {
+    if (!details.open) { body.replaceChildren(); return; }
+    body.textContent = '正在读取…';
+    const data = await api(OUTLOOK + '/message/' + m.key).catch(() => null);
+    if (!details.isConnected || !details.open) return;
+    const msg = data?.message;
+    if (!msg || msg.key !== m.key) {
+      body.textContent = '无法读取这封邮件，请检查账号后重试。';
+      return;
+    }
+    const text = document.createElement('pre');
+    text.textContent = msg.text || '（没有正文）';
+    body.replaceChildren(text);
+    body.insertAdjacentHTML('beforeend', mailFilesHtml(msg));
+  };
+  return details;
+}
+function outlookPreview(rows) {
+  const list = $('outlook-preview');
+  list.replaceChildren();
+  for (const m of (Array.isArray(rows) ? rows : []).slice(0, 3)) {
+    if (!m || typeof m !== 'object') continue;
+    const row = document.createElement('li'), meta = document.createElement('div'), subject = document.createElement('div');
+    const at = m.at ? new Date(m.at * 1000).toLocaleString('zh-CN', {hour12:false, month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '';
+    meta.className = 'meta';
+    meta.textContent = [m.unread ? '未读' : '', at, m.sender, m.full ? '全文' : '仅摘要'].filter(Boolean).join(' · ');
+    subject.textContent = m.subject || '（无主题）';
+    if (m.unread) subject.className = 'unread';
+    row.append(meta, subject);
+    if (typeof m.key === 'string' && /^[0-9a-f]{40}$/.test(m.key)) row.append(outlookDetail(m));
+    list.append(row);
+  }
+  list.hidden = !list.childElementCount;
+}
+function renderChrome(s, browser, result) {
+  const ready = browser && s.browser_ready && !s.error;
+  const paused = browser && !s.enabled;
+  $('outlook-chrome').hidden = s.pending || (s.connected && !browser);
+  $('outlook-browser').hidden = ready || paused;
+  $('outlook-browser').textContent = browser ? '重新连接 Chrome' : '连接当前 Chrome';
+  $('outlook-sync').hidden = !ready || paused;
+  const stats = $('outlook-stats');
+  stats.hidden = !browser || !s.last_sync;
+  outlookPreview(stats.hidden || paused ? [] : s.preview);
+  if (!stats.hidden) {
+    const at = new Date(s.last_sync * 1000).toLocaleString('zh-CN', {hour12: false});
+    const counts = result || s;
+    const added = Number.isInteger(counts.added) ? ' · 新增 ' + counts.added : '';
+    const full = counts.full ?? s.full;
+    stats.textContent = '上次同步 ' + at + ' · 收件箱 ' + counts.received + ' · 已发送 ' + counts.sent + added
+      + (Number.isInteger(full) ? ' · 全文 ' + full : '') + (s.warning ? ' · ' + s.warning : '');
+  }
+}
+function renderOutlook(s, result) {
+  const browser = s.connected && s.mode === 'browser';
+  const done = O.pending && !s.pending && !s.error && s.connected && !browser;
+  O.pending = !!s.pending;
+  const state = !s.enabled ? ' · 已暂停' : browser && (!s.browser_ready || s.error) ? ' · 需要重连' : '';
+  $('outlook-now').textContent = s.pending ? '等待微软授权' : s.connected
+    ? s.address + (browser ? ' · Chrome' : ' · 微软 API') + state : '未连接';
+  renderChrome(s, browser, result);
+  $('outlook-graph').hidden = !!browser;
+  if (browser || (!s.connected && !s.pending && !s.error)) $('outlook-graph').open = false;
+  else if (s.connected || s.pending) $('outlook-graph').open = true;
+  $('outlook-enabled').hidden = !s.connected;
+  $('outlook-enabled').checked = !!s.enabled && !!s.connected;
+  $('outlook-edit').dataset.t = s.connected ? '管理' : s.pending ? '查看' : '添加';
+  $('outlook-disconnect').hidden = $('outlook-note').hidden = !s.connected;
+  $('outlook-wait').hidden = !s.pending;
+  $('outlook-login').textContent = s.pending ? '重新发起登录' : s.connected ? '重新授权' : '登录微软账号';
+  if (!s.pending) {
+    $('outlook-link').removeAttribute('href'); $('outlook-link').hidden = true;
+    if (!$('outlook-client').value || done) $('outlook-client').value = s.client_id || '';
+    $('outlook-setup').open = !s.client_id;
+  }
+  showErr('outlook-error', s.error ? s : null);
+  fold('outlook', !done && (!!s.error || !$('outlook-more').hidden));
+  if (done) { toast('Outlook 已连接'); if (s.enabled) post('/api/pull', {}); }
+}
+async function loadOutlook(result) {
+  clearTimeout(O.timer);
+  const seq = ++O.seq;
+  const s = await api(OUTLOOK).catch(() => null);
+  if (seq !== O.seq) return;
+  if (typeof s?.connected !== 'boolean') {
+    showErr('outlook-error', {error: s ? '请重启 me 后台后再连接 Outlook' : '无法读取 Outlook 状态，请稍后重试'});
+  } else renderOutlook(s, result);
+  if (O.pending && $('dlg-settings').open && P.sec === 'account') O.timer = setTimeout(loadOutlook, 1800);
+}
+function openOutlook(url) {
+  if (typeof url !== 'string' || !url.startsWith('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?')) {
+    return showErr('outlook-error', {error: '微软登录地址无效，请重新登录'});
+  }
+  O.pending = true;
+  $('outlook-link').href = url; $('outlook-link').hidden = false;
+  window.open(url, '_blank', 'noopener,noreferrer');
+  return loadOutlook();
+}
+async function changeOutlook(action, body) {
+  if (O.busy) return;
+  clearTimeout(O.timer); ++O.seq;
+  const reading = action === 'browser' || action === 'sync';
+  const button = $('outlook-' + action), label = button?.textContent;
+  const busy = on => {
+    O.busy = on;
+    for (const id of ['outlook-client', 'outlook-login', 'outlook-disconnect', 'outlook-enabled', 'outlook-browser', 'outlook-sync']) $(id).disabled = on;
+  };
+  busy(true);
+  if (reading) button.textContent = action === 'browser' ? '正在连接 Chrome…' : '正在同步…';
+  try {
+    const r = await post(OUTLOOK + '/' + action, body);
+    if (reading) button.textContent = label;
+    if (!r.ok) {
+      if (reading) await loadOutlook();
+      if (action === 'enable') $('outlook-enabled').checked = !body.enabled;
+      if (action === 'login') $('outlook-setup').open = true;
+      return showErr('outlook-error', r);
+    }
+    if (action === 'login') return await openOutlook(r.url);
+    if (action === 'disconnect') { O.pending = false; fold('outlook', false); }
+    await loadOutlook(reading ? r : null);
+    if (body.enabled) post('/api/pull', {});
+  } finally { busy(false); }
 }
 
 /* 邮箱设置：填了一半关掉再开还在；保存成功后才重读 */
@@ -2299,7 +2501,15 @@ document.addEventListener('click', async e => {
     if (!text.trim()) return toast('先写一句话');
     return sendText(b, id, text);
   }
-  if (act === 'copy') { try { await navigator.clipboard.writeText(S.drafts[id] ?? it.draft ?? ''); toast(`已复制，去${app(it)}里回`); } catch (err) { toast('没复制上，选中文字自己复制一下'); } return; }
+  if (act === 'copy') {
+    try { await navigator.clipboard.writeText(S.drafts[id] ?? it.draft ?? ''); }
+    catch (err) { return toast('没复制上，选中文字自己复制一下'); }
+    if (it.outlook === 'browser') {
+      window.open('https://outlook.live.com/mail/', '_blank', 'noopener,noreferrer');
+      return toast('草稿已复制，请在 Outlook 核对账号和原信后粘贴发送');
+    }
+    return toast(`已复制，去${app(it)}里回`);
+  }
   if (act === 'open-todo') return openTodo(it);
   if (act === 'open-link') { if (/^https?:\/\//.test(it.link || '')) window.open(it.link, '_blank', 'noopener'); return; }
   if (act === 'open-buyer') { if (S.cards.buyer_url) window.open(S.cards.buyer_url, '_blank', 'noopener'); return; }

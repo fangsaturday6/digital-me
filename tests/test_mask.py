@@ -110,3 +110,8 @@ def test_email_token_is_ascii_only_and_8plus():
     assert mask("a@b.com Abcd1234x") == "a@b.com ••••••"
     assert mask("a@b.com Abcd1234年度") == "a@b.com ••••••年度"      # 只吃紧跟的 ASCII 段
     assert mask("a@b.com Abcd123年度") == "a@b.com Abcd123年度"      # ASCII 段不足 8 位
+
+
+def test_long_unbroken_attachment_text():
+    text = "A" * 600000 + " a+b@corp.test Abcd1234"
+    assert mask(text) == "A" * 600000 + " a+b@corp.test ••••••"

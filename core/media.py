@@ -1,11 +1,15 @@
 """消息里的图片和文件：只从配置的前缀下载，按文件头判断类型对得上才留下，存在 data/media/。"""
 import hashlib
+import io
 import json
 import re
+import shutil
+import subprocess
+import threading
 import zipfile
-from xml.etree import ElementTree as ET
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree as ET
 
 from .http import http_bytes
 
@@ -135,67 +139,156 @@ def fetch_file(cfg, url, http=None):
         return None
 
 
+MAX_XML_TOTAL = 100_000_000
+MAX_COLUMNS = 16_384  # Excel 的最后一列为 XFD
+PDF_TIMEOUT = 8
+TRUNCATED = "\n……（太长，后面截掉了）"
+
+
 def _xml(z, name):
     info = z.getinfo(name)
     if info.file_size > MAX_PART:
         raise ValueError("部件太大")
-    return ET.fromstring(z.read(info))
+    raw = z.read(info)
+    if b"<!DOCTYPE" in raw.replace(b"\0", b""):
+        raise ValueError("不处理带 DTD 的附件")
+    return raw
 
 
 def _local(tag):
     return tag.rsplit("}", 1)[-1]
 
 
-def _xlsx_text(z):
-    strings = []
-    if "xl/sharedStrings.xml" in z.namelist():
-        for si in _xml(z, "xl/sharedStrings.xml"):
-            strings.append("".join(t.text or "" for t in si.iter() if _local(t.tag) == "t"))
-    rels = {r.get("Id"): r.get("Target") for r in _xml(z, "xl/_rels/workbook.xml.rels")}
-    out = []
-    for sh in (e for e in _xml(z, "xl/workbook.xml").iter() if _local(e.tag) == "sheet"):
+def _records(z, name, tag):
+    """逐行读，取够文字就能停，避免大表整张展开。"""
+    parents, record, nodes = [], None, 0
+    for event, element in ET.iterparse(io.BytesIO(_xml(z, name)), events=("start", "end")):
+        if event == "start":
+            parents.append(element)
+            nodes += 1
+            if len(parents) > 128 or nodes > 200_000:
+                raise ValueError("XML 层次过深或单条记录过大")
+            if record is None and _local(element.tag) == tag:
+                record = element
+            continue
+        parents.pop()
+        if element is record:
+            yield element
+            record = None
+        if record is None and parents:
+            parents[-1].remove(element)
+            nodes = 0
+
+
+def _plain(node):
+    return "".join(t.text or "" for t in node.iter() if _local(t.tag) == "t")
+
+
+def _row_text(row, strings):
+    vals = {}
+    for c in (e for e in row if _local(e.tag) == "c"):
+        col = re.match(r"[A-Z]+", c.get("r") or "")
+        idx = 0
+        for ch in (col[0] if col else ""):
+            idx = idx * 26 + ord(ch) - 64
+            if idx > MAX_COLUMNS:
+                raise ValueError("列号越界")
+        idx = idx - 1 if col else len(vals)
+        if idx >= MAX_COLUMNS:
+            raise ValueError("列号越界")
+        t = c.get("t")
+        v = next((x.text or "" for x in c if _local(x.tag) == "v"), "")
+        if t == "inlineStr":
+            v = _plain(c)
+        elif t == "s" and v.isdigit() and int(v) < len(strings):
+            v = strings[int(v)]
+        elif t == "b":
+            v = "是" if v == "1" else "否"
+        vals[idx] = v
+    if not any(vals.values()):
+        return ""
+    # 共享字符串可能被整行重复引用，拼接前就限长。
+    out = io.StringIO()
+    for i in range(max(vals) + 1):
+        if i:
+            out.write("\t")
+        out.write(vals.get(i, "")[:MAX_TEXT + 1].replace("\t", " ").replace("\n", " "))
+        if out.tell() > MAX_TEXT:
+            break
+    return out.getvalue()
+
+
+def _xlsx_lines(z):
+    names = set(z.namelist())
+    strings = [_plain(si) for si in _records(z, "xl/sharedStrings.xml", "si")] if "xl/sharedStrings.xml" in names else []
+    rels = {r.get("Id"): r.get("Target") for r in _records(z, "xl/_rels/workbook.xml.rels", "Relationship")}
+    seen = set()
+    for sh in _records(z, "xl/workbook.xml", "sheet"):
         rid = next((v for k, v in sh.attrib.items() if _local(k) == "id"), "")
         target = (rels.get(rid) or "").lstrip("/")
         path = target if target.startswith("xl/") else "xl/" + target
-        if path not in z.namelist():
+        if not path.startswith("xl/worksheets/") or not path.endswith(".xml") or path not in names or path in seen:
             continue
-        out.append(f"## 工作表：{sh.get('name')}")
-        for row in (e for e in _xml(z, path).iter() if _local(e.tag) == "row"):
-            vals = {}
-            for c in (e for e in row if _local(e.tag) == "c"):
-                col = re.match(r"[A-Z]+", c.get("r") or "")
-                idx = 0
-                for ch in (col[0] if col else ""):
-                    idx = idx * 26 + ord(ch) - 64
-                idx = idx - 1 if col else len(vals)
-                t = c.get("t")
-                if t == "inlineStr":
-                    v = "".join(x.text or "" for x in c.iter() if _local(x.tag) == "t")
-                else:
-                    v = next((x.text or "" for x in c if _local(x.tag) == "v"), "")
-                    if t == "s" and v.isdigit() and int(v) < len(strings):
-                        v = strings[int(v)]
-                    elif t == "b":
-                        v = "是" if v == "1" else "否"
-                vals[idx] = v.replace("\t", " ").replace("\n", " ")
-            if any(vals.values()):
-                out.append("\t".join(vals.get(i, "") for i in range(max(vals) + 1)))
-    return "\n".join(out)
+        seen.add(path)
+        yield f"## 工作表：{sh.get('name')}"
+        for row in _records(z, path, "row"):
+            if text := _row_text(row, strings):
+                yield text
 
 
-def _docx_text(z):
-    return "\n".join("".join(t.text or "" for t in p.iter() if _local(t.tag) == "t")
-                     for p in _xml(z, "word/document.xml").iter() if _local(p.tag) == "p")
+def _office_lines(z, ext):
+    parts = z.infolist()
+    if len(parts) > 10_000 or sum(i.file_size for i in parts if i.filename.endswith((".xml", ".rels"))) > MAX_XML_TOTAL:
+        raise ValueError("压缩包过大")
+    if ext in ("xlsx", "xlsm"):
+        yield from _xlsx_lines(z)
+    elif ext == "docx":
+        yield from (_plain(p) for p in _records(z, "word/document.xml", "p"))
+    elif ext == "pptx":
+        slides = [(int(m[1]), name) for name in z.namelist() if (m := re.fullmatch(r"ppt/slides/slide(\d+)\.xml", name))]
+        for number, name in sorted(set(slides)):
+            yield f"## 幻灯片 {number}"
+            yield from (_plain(p) for p in _records(z, name, "p"))
+
+
+def _pdf_text(path):
+    tool = shutil.which("pdftotext") or shutil.which("pdftotext", path="/opt/homebrew/bin:/usr/local/bin")
+    if not tool:
+        return None
+    args = [tool, "-enc", "UTF-8", str(path.resolve()), "-"]
+    # 不持久化原始提取结果，限制读取量；超时直接结束转换进程。
+    limit = 4 * (MAX_TEXT + 1)
+    with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        timer = threading.Timer(PDF_TIMEOUT, proc.kill)
+        timer.start()
+        try:
+            raw = proc.stdout.read(limit)
+            if len(raw) == limit:
+                proc.kill()
+            elif proc.wait() != 0:
+                return None
+        finally:
+            timer.cancel()
+    text = raw.decode("utf-8", "replace")
+    return text[:MAX_TEXT] + TRUNCATED if len(text) > MAX_TEXT else text.strip() or None
 
 
 def to_text(path):
-    """Excel（xlsx）、Word（docx）转成纯文字，读不了返回 None。PDF、老格式不转：模型自己读，或说读不了。"""
+    """提取 Office 和文字 PDF，不运行宏。无文字、格式异常或缺少转换工具时返回 None。"""
     ext = path.suffix.lower().lstrip(".")
     try:
+        if ext not in ("pdf", "docx", "xlsx", "xlsm", "pptx") or path.stat().st_size > MAX_FILE_BYTES:
+            return None
+        if ext == "pdf":
+            return _pdf_text(path)
+        out = io.StringIO()
         with zipfile.ZipFile(path) as z:
-            text = _xlsx_text(z) if ext in ("xlsx", "xlsm") else _docx_text(z) if ext == "docx" else None
-    except Exception:  # noqa: BLE001
+            for i, line in enumerate(_office_lines(z, ext)):
+                if i:
+                    out.write("\n")
+                out.write(line[:MAX_TEXT + 1])
+                if out.tell() > MAX_TEXT:
+                    return out.getvalue()[:MAX_TEXT] + TRUNCATED
+        return out.getvalue() or None
+    except Exception:  # noqa: BLE001  不可信的收件格式出错时仍保留原件
         return None
-    if text is None:
-        return None
-    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n……（太长，后面截掉了）"

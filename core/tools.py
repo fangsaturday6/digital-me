@@ -242,8 +242,18 @@ def build(mgr, tid, item_id):
         return _ok(json.dumps(memory_mod.search(cfg, q), ensure_ascii=False, indent=1)) if q else _bad("写上要查的名字或关键词")
 
     def _search_history(args):
-        from . import sort
-        return _ok(sort.history(db, cfg, args.get("person"), args.get("keyword"), args.get("days")))
+        from . import sort, talk
+        con = db()
+        try:
+            item = store.get_item(con, item_id)
+        finally:
+            con.close()
+        if not item:
+            return _bad("找不到这件事，无法确定可查询的记录")
+        # 由事项来源确定查询范围。只有不关联任何来源或会话的个人查询可以跨邮箱。
+        conv = item["conv"] or ("" if item["source"] else None)
+        work = talk.talk_dir(cfg, tid) / "work"
+        return _ok(sort.history(db, cfg, args.get("person"), args.get("keyword"), args.get("days"), conv=conv, work=work))
 
     def _submit(args):
         return _ok("可以提交了，提交完独立查一遍结果")

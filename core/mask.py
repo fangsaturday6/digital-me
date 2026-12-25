@@ -5,7 +5,8 @@ SECRET_RE = re.compile(r"(?<![A-Za-z0-9_])(was_ak_|bff-|glpat-|sk-ant-|sk-)[A-Za
 PHONE_RE = re.compile(r"(?<!\d)(?:\+?86[- ]?)?(1[3-9]\d)[- ]?\d{4}[- ]?(\d{4})(?!\d)")
 # 密码类：关键词后面是分隔符（是/为/:/：/=）就打码；没有分隔符时，紧跟的串要同时有字母和数字才打码，免得误伤"忘记密码了"
 PWD_RE = re.compile(r"(?<![A-Za-z])(密码|口令|password|passwd|pwd)([ \t\u3000]*[是为:：=][ \t\u3000是为:：=]*|[ \t\u3000]*)(\S+)", re.I)
-EMAIL_TOKEN_RE = re.compile(r"([\w.+-]+@[\w-]+(?:\.[\w-]+)+[ \t]+)([\x21-\x7e]{8,})")
+# 长附件中的连续字符只从起点尝试匹配邮箱。
+EMAIL_TOKEN_RE = re.compile(r"(?<![\w.+-])([\w.+-]+@[\w-]+(?:\.[\w-]+)+[ \t]+)([\x21-\x7e]{8,})")
 
 
 def _letters_and_digits(s):

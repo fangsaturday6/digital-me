@@ -21,6 +21,7 @@ from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher,
                               SystemMessage, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage)
 
 from . import actions, browser, claude_home, connectors, engine, inbox, llm, mail_settings, media, meetings, notify, oslib, perms, rule_records, schedules, sites, store, tools
+from . import mail_files
 from . import memory as memory_mod
 from . import progress as progress_mod
 from . import settings as settings_mod
@@ -312,6 +313,7 @@ def _lines(cfg, rows, work):
         who = '我' if not m['inbound'] else m['sender']
         if m["source"] == "mail" and m["msg_type"] == "text":   # 邮件：带编号和地址，回哪封、发给谁、抄送谁让模型自己定
             who = f"[{mail_conn.letter_code(m['key'])}] " + (f"{who} <{m['sender_no']}>" if m["sender_no"] and m["sender_no"] != who else who)
+            text += mail_files.materials(cfg, m, work)
             a = mail_conn.addrs_of(m)
             if a["to"] or a["cc"]:
                 text += "\n（地址：" + "；".join(f"{k}：{'，'.join(a[x])}" for k, x in (("收件人", "to"), ("抄送", "cc")) if a[x]) + "）"
@@ -321,6 +323,26 @@ def _lines(cfg, rows, work):
 
 def max_seen(con, conv):
     return con.execute("select coalesce(max(rowid),0) from messages where conv=?", (conv,)).fetchone()[0]
+
+
+def _restored_mail(con, cfg, item, t, work):
+    """旧会话曾经只看到附件名。补件不产生新消息，只在继续办理时补上缺少的资料。"""
+    if "mail" not in cfg.sources:
+        return ""
+    lines = []
+    for conv in store.convs_of(con, item["id"]):
+        if mail_conn.mailbox_prefix(conv) != mail_conn.mailbox_prefix(item["conv"]):
+            continue
+        if not conv.startswith("m:") and not (conv.startswith("o:") and ":web-" in conv):
+            continue
+        rows = con.execute("select * from messages where conv=? and source='mail' and rowid<=? "
+                           "and mail_files not in ('', '[]') order by msg_time desc limit 25", (conv, t["seen"]))
+        for m in rows:
+            if mail_files.missing(cfg, m, work):
+                lines.append(mail_conn.letter_code(m["key"]) + mail_files.materials(cfg, m, work))
+    if not lines:
+        return ""
+    return "<资料>原邮件补回的附件（不是新来信）\n" + "\n".join(lines).replace("</资料>", "＜/资料＞") + "\n</资料>\n"
 
 
 def news(con, cfg, item, talk, work):
@@ -363,7 +385,7 @@ def build_prompt(con, cfg, item, work, to=""):
     for c in store.parts(con, item["id"]):
         parts.append({"同一件事里的": mask(c["title"] or "", mx), "说的是": mask(c["action"] or "", mx)})
     data = "## 这件事\n" + json.dumps(parts, ensure_ascii=False, indent=1) + "\n\n## 聊天记录\n" + "\n".join(lines)
-    told = notify.told_block(con)
+    told = notify.told_block(con, conv=item['conv'] or '')
     if told:
         data += f"\n\n## 最近告诉过{cfg.me}的（3 天内，各件事都有）\n{told}"
     if item["source"] == "meetings":
@@ -946,7 +968,7 @@ class Manager:
             if parts:
                 prompt += "\n\n" + "\n\n".join(parts)
         else:
-            prompt = prog + news(con, cfg, it, t, work) + "\n\n".join(parts + [f"{cfg.me}说：{x}" for x in said])
+            prompt = prog + _restored_mail(con, cfg, it, t, work) + news(con, cfg, it, t, work) + "\n\n".join(parts + [f"{cfg.me}说：{x}" for x in said])
             prompt = prompt.strip() or "接着办。"
         con.execute("update talks set seen=? where id=?", (seen, t["id"]))
         con.commit()
@@ -997,6 +1019,8 @@ class Manager:
                     try:
                         if reason := rule_records.reply_hold(con, self.cfg, spec["item_id"], to):
                             return "ask", reason
+                        if any(c.startswith("o:") for c in store.convs_of(con, spec["item_id"])):
+                            return "ask", "事项涉及个人 Outlook 邮件，发送前请确认收件人和内容"
                     finally:
                         con.close()
                 ours = lambda a: a.count("@") == 1 and bool(spec.get("mail_domain")) and a.lower().rpartition("@")[2] == spec["mail_domain"]  # noqa: E731
@@ -1240,7 +1264,7 @@ def say(con, cfg, conns, item_id, text, to="", sleep=time.sleep, mail=None, file
         what = "有一部分没送到或" if len(sts) > 1 else ""
         return {"ok": False, "unknown": True, "error": f"发给{to}的{what}结果没确认，先别重发，去{conn.app}里看一眼"}
     shown = text[:600] + "".join(f"[附件：{f.name}]" for f in files)
-    return {"ok": True, "to": to, "by": conn.app, "text": shown, **({"cc": r["cc"]} if r.get("cc") else {})}
+    return {"ok": True, "to": to, "by": r.get("by") or conn.app, "text": shown, **({"cc": r["cc"]} if r.get("cc") else {})}
 
 
 def note(con, cfg, item_id, type_, text):

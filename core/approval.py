@@ -4,7 +4,7 @@ import re
 from email.utils import getaddresses
 
 from . import inbox, mail_settings, perms, settings, store
-from .connectors.mail import addrs_of, key_of
+from .connectors.mail import addrs_of, key_of, mailbox_prefix
 
 # 旧事项的 ask 是自然语言。只识别审批等待，其他需要本人确认的条件不能一起消掉。
 WAIT = re.compile(r"还没批|尚未批|未获批|待审批|(?:等|待)[^。；，\n]{0,48}(?:批准|审批|同意|批复)")
@@ -19,7 +19,11 @@ def waiting(text):
 def parent_key(row):
     """room_id 最后一项是本信，倒数第二项才是最近的上游，不能拿整串历史匹配。"""
     refs = (row["room_id"] or "").split()
-    return key_of(refs[-2]) if len(refs) >= 2 else ""
+    try:
+        prefix = mailbox_prefix(row["conv"])
+    except (IndexError, KeyError):  # 只有 room_id 的旧记录归原邮箱
+        prefix = "m:"
+    return key_of(refs[-2], prefix) if len(refs) >= 2 else ""
 
 
 def evidence_keys(con, item):
@@ -75,6 +79,8 @@ def _matches_mail(con, item, reply, parent):
 
 
 def _target(con, cfg, reply):
+    if mailbox_prefix(reply["conv"]) != "m:":  # 私人邮箱不接受公司审批，即使发件地址属于公司
+        return None
     mail = mail_settings.load(cfg)
     domain = mail["address"].rpartition("@")[2]
     if not mail["enabled"] or not domain or (reply["sender_no"] or "").rpartition("@")[2] != domain:

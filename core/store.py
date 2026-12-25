@@ -57,7 +57,8 @@ create table if not exists rule_events(
 create index if not exists rule_events_rule on rule_events(rule_id, at);
 create table if not exists meta(k text primary key, v text);
 create table if not exists notices(id integer primary key autoincrement, title text, body text, item_id text, at integer);
-create table if not exists told(id integer primary key autoincrement, title text, body text, item_id text, at integer);
+create table if not exists told(id integer primary key autoincrement, title text, body text, item_id text, at integer,
+  scope text default 'm:');
 create table if not exists events(
   id integer primary key autoincrement, key text unique, part text, kind text, body text default '{}',
   status text default 'pending', tries int default 0, at int, done_at int);
@@ -85,7 +86,7 @@ create table if not exists outbox(
 """
 
 MSG_COLS = ("key", "source", "channel", "conv", "room_id", "sender", "sender_no", "receiver",
-            "msg_time", "msg_type", "content", "inbound", "at_me", "quoted", "addrs")
+            "msg_time", "msg_type", "content", "inbound", "at_me", "quoted", "addrs", "mail_files")
 
 
 def connect(path):
@@ -103,11 +104,13 @@ def connect(path):
 
 # 旧库缺的列：SCHEMA 是 create if not exists，已有的表不会自己长出新列
 NEW_COLS = {"messages": {"quoted": "text default ''",   # 邮件回信里引用的往来（页面不显示，接不上原来那串时给模型看）
+                         "mail_files": "text default ''",   # 主邮箱的附件清单（JSON）
                          "addrs": "text default ''"},   # 邮件的收件人、抄送地址（JSON），办理时给模型挑回给谁
             "items": {"orig_title": "text", "orig_action": "text", "card_by_me": "int default 0",
                       "link": "text default ''", "msg_keys": "text default '[]'", "merged_into": "text default ''",
                       "closed_why": "text default ''", "ai_done": "int default 0", "reopened_at": "int default 0", "mem": "text default '[]'",
                       "people": "text default ''"},   # 这件事里的人和各自身份（分拣时模型看出来的），办理时给智能体看
+            "told": {"scope": "text default 'm:'"},  # 既有提醒来自工作渠道
             "runs": {"mem": "text default '[]'"},
             "auto_log": {"rule_id": "text default ''"},
             "feedback": {"distilled": "int default 0"},

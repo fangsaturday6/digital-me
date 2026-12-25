@@ -8,11 +8,12 @@ import traceback
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from . import account, actions, connectors, engine, humans, rules, schedules, settings, settings_view, sites, distill, feedback, perms, mail_settings, media, meetings, notify, oslib, pipeline, proposals, skills, store, talk
 from . import cards as cards_mod
 from . import memory as memory_mod
+from . import mail_files, outlook_auth, outlook_browser
 from .mask import mask
 
 MAX_BODY = 1024 * 1024
@@ -56,6 +57,27 @@ class App:
         return store.connect(self.cfg.db_path)
 
 
+def _current_outlook_mail(cfg, conv):
+    """允许查看已绑定网页账号的本机缓存，Chrome 重连不影响已读到的原文。"""
+    if cfg.guest or "mail" not in cfg.sources:
+        return False
+    state = outlook_auth.status(cfg)
+    return (state["mode"] == "browser" and state["connected"] and state["enabled"]
+            and (conv or "").startswith(connectors.mail.outlook_prefix(state["address"]) + "web-"))
+
+
+def _mail_attachments(cfg, m):
+    files = []
+    for index, entry in enumerate(mail_files.entries(m)):
+        name = mask(entry["name"], cfg.mask_extra)
+        p = mail_files.path(cfg, entry)
+        if p is None:
+            files.append({"name": name, "error": entry.get("error") or "本地文件不存在"})
+        else:
+            files.append({"name": name, "url": f"/mail-files/{m['key']}/{index}", "image": p.suffix[1:] in MEDIA_TYPES})
+    return files
+
+
 def _msg_json(cfg, m):
     d = {"key": m["key"], "who": "我" if not m["inbound"] else m["sender"], "mine": not m["inbound"],
          "time": time.strftime("%H:%M", time.localtime(m["msg_time"])), "t": m["msg_time"],
@@ -67,6 +89,9 @@ def _msg_json(cfg, m):
             d["image"] = "/media/" + name
     elif m["msg_type"] == "file":
         d["text"] = f"[文件] {media.file_name(m['content'])}"
+    elif m["source"] == "mail" and m["msg_type"] == "text" and "mail" in cfg.sources:
+        if files := _mail_attachments(cfg, m):
+            d["attachments"] = files
     return d
 
 
@@ -84,6 +109,7 @@ def replied(con, cfg, it):
 def items_json(con, cfg, all_cards=None):
     out, parts, mems = [], {}, memory_mod.load_all(cfg)
     on, ready = perms.load(cfg)["allow"], {}
+    outlook = None
 
     def always(card):   # 这类活最近 10 次都原样采纳、还没放权：卡片上多一个「以后这类直接办」
         if card and card not in ready:
@@ -111,7 +137,14 @@ def items_json(con, cfg, all_cards=None):
         d["mem"] = memory_mod.labels(mems, d.get("mem"))
         d["link"] = d.get("link") if re.match(r"https?://[^\s\"'<>]+$", d.get("link") or "") else ""
         d["always"] = always(d.get("card")) if d["status"] in ("open", "unknown") else False
-        out.append({k: d.get(k) for k in ITEM_FIELDS})
+        item = {k: d.get(k) for k in ITEM_FIELDS}
+        if it["source"] == "mail" and (it["conv"] or "").startswith("o:"):
+            if outlook is None:
+                outlook = outlook_auth.status(cfg)
+            browser = connectors.mail.browser_reply(it["conv"], outlook)
+            item = {**item, "outlook": "browser" if browser else "graph", "always": False,
+                    "to_name": "" if browser else item["to_name"]}
+        out.append(item)
     return out
 
 
@@ -282,7 +315,9 @@ def counts(con, cfg=None):
     one = lambda sql: con.execute(sql + " and archived=0 and " + off).fetchone()[0]  # noqa: E731
     todos_on = cfg is None or settings.load(cfg)["todos"]
     return {"todos": one("select count(*) from items where kind='todo' and status='open' and source!='memory'") if todos_on else 0,
-            "replies": one("select count(distinct title) from items where kind='reply' and status in ('open','unknown')")}
+            "replies": one("select count(distinct case when source='mail' and conv glob 'o:*' then 'o:'||id "
+                           "else 't:'||coalesce(nullif(title,''),id) end) from items "
+                           "where kind='reply' and status in ('open','unknown')")}
 
 
 def open_asks(con):
@@ -351,10 +386,14 @@ def make_handler(app):
         def log_message(self, *a):
             pass
 
-        def _json(self, obj, code=200):
+        def _json(self, obj, code=200, *, private=False):
             b = json.dumps(obj, ensure_ascii=False).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            if private:
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
@@ -391,6 +430,17 @@ def make_handler(app):
                 self._json({"ok": False, "error": "出错了，稍后再试"}, 500)
 
         def _get(self):
+            if self.path.startswith(outlook_auth.CALLBACK + "?") and "mail" in app.conns:
+                result = outlook_auth.callback(app.cfg, self.path.partition("?")[2])
+                body = result.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return self.wfile.write(body)
             con = app.con()
             try:
                 if self.path in ("/", "/index.html"):
@@ -402,6 +452,8 @@ def make_handler(app):
                     self.wfile.write(b)
                 elif self.path.startswith("/media/"):
                     self._media(self.path[len("/media/"):])
+                elif self.path.startswith("/mail-files/") and "mail" in app.conns:
+                    self._mail_file(con)
                 elif self.path == "/api/items":
                     self._json({"state": state_json(con, app.cfg), "items": items_json(con, app.cfg, app.cards())})
                 elif self.path in ("/api/state", "/api/state?client=1"):
@@ -448,6 +500,10 @@ def make_handler(app):
                     self._json(d if d else {"ok": False, "error": "找不到这场会"}, 200 if d else 404)
                 elif self.path == "/api/settings/mail" and "mail" in app.conns:
                     self._json(mail_settings.to_json(app.cfg))
+                elif self.path == "/api/settings/outlook" and "mail" in app.conns and not app.cfg.guest:
+                    self._json(outlook_browser.view(app.cfg, con))
+                elif re.fullmatch(r"/api/settings/outlook/message/[0-9a-f]{40}", self.path) and "mail" in app.conns:
+                    self._outlook_message(con, self.path.rsplit("/", 1)[1])
                 elif self.path == "/api/humans":
                     self._json({"humans": humans.list_json(), "me": app.cfg.user})
                 elif self.path == "/api/settings":
@@ -488,6 +544,43 @@ def make_handler(app):
                     self._json({"error": "not found"}, 404)
             finally:
                 con.close()
+
+        def _outlook_message(self, con, key):
+            if not self._local_only() or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+                return self._json({"error": "forbidden"}, 403)
+            m = con.execute("select * from messages where key=? and source='mail' and msg_type='text'", (key,)).fetchone()
+            if not m or not _current_outlook_mail(app.cfg, m["conv"]):
+                return self._json({"error": "找不到这封 Outlook 邮件"}, 404)
+            self._json({"message": _msg_json(app.cfg, m)}, private=True)
+
+        def _mail_file(self, con):
+            if not self._local_only() or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+                return self._json({"error": "forbidden"}, 403)
+            match = re.fullmatch(r"/mail-files/([0-9a-f]{40})/([0-9]{1,3})", self.path)
+            if not match or "mail" not in app.cfg.sources:
+                return self._json({"error": "not found"}, 404)
+            m = con.execute("select * from messages where key=? and source='mail' and msg_type='text'", (match[1],)).fetchone()
+            if m and (m["conv"] or "").startswith("o:") and m["conv"].rpartition(":")[2].startswith("web-"):
+                if not _current_outlook_mail(app.cfg, m["conv"]):
+                    return self._json({"error": "not found"}, 404)
+            files = mail_files.entries(m) if m else []
+            index = int(match[2])
+            p = mail_files.path(app.cfg, files[index]) if index < len(files) else None
+            if p is None:
+                return self._json({"error": "not found"}, 404)
+            b = p.read_bytes()
+            image_type = MEDIA_TYPES.get(p.suffix[1:])
+            self.send_response(200)
+            self.send_header("Content-Type", image_type or "application/octet-stream")
+            if not image_type:
+                name = mask(files[index]["name"], app.cfg.mask_extra)
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name, safe=""))
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b)
 
         def _media(self, name):
             if not MEDIA_NAME_RE.fullmatch(name):
@@ -558,6 +651,8 @@ def make_handler(app):
                 r = settings.set_cap(app.cfg, body.get("name"), body.get("on"))
                 if r["ok"]:
                     app.reload_sources()
+                    if body.get("name") == "mail" and not body.get("on"):
+                        outlook_browser.chrome.disconnect()
                 return r
             if p == "/api/rules":
                 return rules.save_items(app.cfg, body.get("items"), body.get("base"))
@@ -709,6 +804,13 @@ def make_handler(app):
                     return self._json(r, 200 if r["ok"] else 400)
                 if self.path == "/api/settings/mail/test" and "mail" in app.conns:
                     return self._json(app.conns["mail"].check())
+                if self.path in ("/api/settings/outlook/browser", "/api/settings/outlook/sync") and "mail" in app.conns and not app.cfg.guest:
+                    r = outlook_browser.manual(app, con, self.path.endswith("/browser"))
+                    return self._json(r, 200 if r["ok"] else 400)
+                m = re.fullmatch(r"/api/settings/outlook/(login|enable|disconnect)", self.path)
+                if m and "mail" in app.conns and not app.cfg.guest:
+                    r = outlook_auth.change(app.cfg, m[1], body, self.server.server_port)
+                    return self._json(r, 200 if r["ok"] else 400)
                 if self.path == "/api/memory":
                     r = remember(app.cfg, body.get("text"), body.get("type", "fact"))
                     return self._json(r, 200 if r["ok"] else 400)

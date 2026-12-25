@@ -1,4 +1,4 @@
-"""邮件：IMAP 只读拉收件箱和已发送（不改已读状态），SMTP 回发件人（只在本人点了发送之后）。一串来往邮件算一个会话。
+"""邮件：企业邮箱使用 IMAP/SMTP，Outlook 使用 Graph。同一账号的一串来往算一个会话。
 
 messages 里几个字段的用法：sender_no = 发件人地址；room_id = 这封和它上游的 Message-ID（空格隔开，最后一个是自己），回信接串用；
 addrs = 收件人、抄送（JSON），办理时连同信的编号给模型看，回哪封、发给谁、抄送谁、带不带原信由模型定（write）。
@@ -17,12 +17,13 @@ from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, make_msgid, parseaddr
 from html.parser import HTMLParser
 
-from .. import mail_settings, store
+from .. import mail_files, mail_settings, store
 from .base import RISK_EXTERNAL, Connector
 
 FIRST_WINDOW = 3 * 86400      # 第一次拉最近 3 天；再早的永远不进来
 BATCH = 100                   # 一个文件夹一轮最多这么多封，剩下的下一轮接着
-MAX_BYTES = 2_000_000         # 每封只取前 2MB，附件内容本来就不读
+MAX_BYTES = 30_000_000        # 含约 20 MB 文件的 MIME 编码开销；多取一字节判断是否截断
+BATCH_BYTES = 36_000_000      # 每个文件夹达到预算就停，下轮从已取到的 UID 接着读
 MAX_BODY = 6000
 MAX_QUOTE = 4000              # 回信里引用的往来最多留这么多，给模型看上下文
 AUTH_WAIT = 1800              # 登录被拒后歇半小时再试，免得邮箱被锁；配置一改就立刻重试
@@ -155,8 +156,29 @@ def _show(x):
     return f"{n} <{a}>" if n and n != a else a
 
 
-def key_of(msgid):
-    return hashlib.sha1(f"mail|{msgid}".encode()).hexdigest()
+def outlook_prefix(address):
+    return "o:" + hashlib.sha256(address.strip().lower().encode()).hexdigest()[:16] + ":"
+
+
+def mailbox_prefix(conv):
+    """账号范围从会话编号取，旧邮件仍沿用原来的 m: 和原来的消息键。"""
+    return conv.rpartition(":")[0] + ":" if (conv or "").startswith("o:") else "m:"
+
+
+def browser_reply(conv, state):
+    """网页摘要一直由本人在网页回复，切换授权方式也不能把它当成 Graph 邮件。"""
+    return (conv or "").startswith("o:") and (conv.rpartition(":")[2].startswith("web-")
+                                              or state.get("mode") == "browser")
+
+
+def key_of(msgid, prefix="m:"):
+    scope = "" if prefix == "m:" else prefix
+    return hashlib.sha1(f"mail|{scope}{msgid}".encode()).hexdigest()
+
+
+def _place(conv, to=""):
+    source = "Outlook" if (conv or "").startswith("o:") else "邮件"
+    return f"{source} · {to}" if to else source
 
 
 def is_robot(msg, skip_from=()):
@@ -245,9 +267,12 @@ class Mail(Connector):
             raise RuntimeError(f"查不了文件夹 {folder}")
         # "n:*" 在没有新邮件时会返回最后一封旧的，要滤掉
         uids = sorted(u for u in (int(x) for x in (data[0] or b"").split()) if u > last)[:BATCH]
-        out = []
+        out, size, last_uid = [], 0, None
         for u in uids:
-            typ, parts = box.uid("FETCH", str(u), f"(INTERNALDATE BODY.PEEK[]<0.{MAX_BYTES}>)")
+            if size >= BATCH_BYTES:
+                break
+            last_uid = u
+            typ, parts = box.uid("FETCH", str(u), f"(INTERNALDATE BODY.PEEK[]<0.{MAX_BYTES + 1}>)")
             got = next((p for p in parts or [] if isinstance(p, tuple)), None)
             if typ != "OK":
                 raise RuntimeError(f"取不了邮件 {u}")
@@ -256,21 +281,25 @@ class Mail(Connector):
             meta = b" ".join(p[0] if isinstance(p, tuple) else p for p in parts if p)
             d = imaplib.Internaldate2tuple(meta)
             at = int(time.mktime(d)) if d else now
+            size += len(got[1])
             if at >= start:
-                out.append((u, at, email.message_from_bytes(got[1], policy=email.policy.default)))
-        return out, (ck, f"{valid}|{uids[-1]}") if uids else None
+                raw = got[1]
+                truncated = len(raw) > MAX_BYTES
+                msg = email.message_from_bytes(raw[:2_000_000] if truncated else raw, policy=email.policy.default)
+                out.append((u, at, msg, truncated))
+        return out, (ck, f"{valid}|{last_uid}") if last_uid is not None else None
 
-    def _conv(self, con, up, msgid, subject="", at=0, addrs=(), who=()):
+    def _conv(self, con, up, msgid, subject="", at=0, addrs=(), who=(), prefix="m:"):
         for x in reversed(up):   # 上游哪封已经在库里，就跟它一个会话
-            r = con.execute("select conv from messages where key=?", (key_of(x),)).fetchone()
-            if r:
+            r = con.execute("select conv from messages where key=?", (key_of(x, prefix),)).fetchone()
+            if r and r["conv"].startswith(prefix):
                 return r["conv"]
-        r = self._by_subject(con, subject, at, addrs, who)
+        r = self._by_subject(con, subject, at, addrs, who, prefix)
         if r:
             return r
-        return "m:" + hashlib.sha1((up[0] if up else msgid).encode()).hexdigest()[:16]
+        return prefix + hashlib.sha1((up[0] if up else msgid).encode()).hexdigest()[:16]
 
-    def _by_subject(self, con, subject, at, addrs, who):
+    def _by_subject(self, con, subject, at, addrs, who, prefix):
         """回信没带上游编号的（网易企业邮等客户端会这样）：主题是「回复：X」，就找最近一封主题 X、
         往来的人对得上的接上——那封的发件人在这封的收发人里，或这封的发件人在那封的收件人/抄送里。"""
         if not REPLY_RE.match(subject or ""):
@@ -278,8 +307,10 @@ class Mail(Connector):
         want = self._subject("主题：" + subject)
         if not want:
             return ""
-        for r in con.execute("select conv, sender_no, content from messages where source=? and msg_time between ? and ? "
-                             "order by msg_time desc, rowid desc limit 500", (self.name, at - SUBJECT_WINDOW, at)):
+        for r in con.execute("select conv, sender_no, content from messages where source=? and conv glob ? "
+                             "and conv not glob 'o:*:web-*' and msg_time between ? and ? "
+                             "order by msg_time desc, rowid desc limit 500",
+                             (self.name, prefix + "*", at - SUBJECT_WINDOW, at)):
             if self._subject(r["content"]) != want:
                 continue
             heads = "\n".join(x for x in (r["content"] or "").split("\n")[:3] if x.startswith(("收件人：", "抄送：")))
@@ -287,7 +318,7 @@ class Mail(Connector):
                 return r["conv"]
         return ""
 
-    def to_message(self, con, msg, at, mine, address):
+    def to_message(self, con, msg, at, mine, address, *, outlook=False):
         """一封邮件 → 入库的消息。"""
         up, msgid = _ids(msg)
         name, addr = (_addrs(msg, "From") or [("", "")])[0]
@@ -302,15 +333,16 @@ class Mail(Connector):
         body, quoted = split_quote(body_text(msg), subject)
         if len(body) > MAX_BODY:
             body = body[:MAX_BODY] + "\n（太长，后面省略）"
-        files = [" ".join((p.get_filename() or "").split()) for p in msg.iter_attachments()]
+        files = [mail_files.clean(p.get_filename()) for p in msg.iter_attachments() if p.get_filename()]
         lines = [f"主题：{subject}", f"收件人：{people(to)}" if to else "", f"抄送：{people(cc)}" if cc else "", "", body,
                  *(f"[附件 {f}]" for f in files if f)]
         content = "\n".join(x for i, x in enumerate(lines) if x or i == 3)
         sender = self.cfg.me if mine else (name if name and name != self.cfg.me else addr)   # 显示名冒充本人的，用地址
         other = next(((n or a) for n, a in to if a != address), None)
+        prefix = outlook_prefix(address) if outlook else "m:"
         conv = self._conv(con, up, msgid, subject, at, {a for _, a in [(name, addr), *to, *cc]},
-                          {x for x in (name, addr) if x and x != self.cfg.me})
-        return {"key": key_of(msgid), "source": self.name, "channel": "mail", "conv": conv,
+                          {x for x in (name, addr) if x and x != self.cfg.me}, prefix)
+        return {"key": key_of(msgid, prefix), "source": self.name, "channel": "mail", "conv": conv,
                 "room_id": " ".join(up[:1] + up[1:][-9:] + [msgid]), "sender": sender, "sender_no": None if mine else addr,
                 "receiver": other if mine else self.cfg.me, "msg_time": at, "msg_type": "text", "content": content,
                 "inbound": 0 if mine else 1, "at_me": 1 if not mine and any(a == address for _, a in to) else 0,
@@ -318,9 +350,28 @@ class Mail(Connector):
                 "addrs": json.dumps({"to": [_show(x) for x in to[:30]], "cc": [_show(x) for x in cc[:30]]}, ensure_ascii=False)}
 
     def pull(self, con, now, log):
+        errors = []
+        for name, fetch in (("企业邮箱", self._pull_imap), ("Outlook", self._pull_outlook)):
+            try:
+                errors.extend(fetch(con, now, log))
+            except Exception as e:  # noqa: BLE001  一个账号异常不阻塞另一个，日志不带网络请求内容
+                con.rollback()
+                log(f"{name}拉取异常：{type(e).__name__}")
+                errors.append(f"{name}：同步失败，下一轮再试")
+        return errors
+
+    def _pull_outlook(self, con, now, log):
+        from .. import outlook_sync
+        return outlook_sync.pull(self, con, now, log)
+
+    def _pull_imap(self, con, now, log):
         s = mail_settings.load(self.cfg)   # 这一轮从头到尾用同一份，中途改了配置下一轮生效
         if not s["enabled"]:
             return []
+        if not s["address"]:  # 只接了 Outlook 时，企业邮箱可以留空
+            from .. import outlook_auth
+            if outlook_auth.status(self.cfg).get("connected"):
+                return []
         if not s["address"] or not s["password"]:
             return ["没配邮箱"]
         stamp = mail_settings.stamp(self.cfg)
@@ -360,7 +411,7 @@ class Mail(Connector):
                     errors.append(f"{folder}: {e}")
                     log(f"邮件 {folder}：没拉到（{e}）")
                     continue
-                got += [(t, u, mine, m) for u, t, m in rows]
+                got += [(t, u, mine, m, cut) for u, t, m, cut in rows]
                 if cur:
                     cursors.append(cur)
         finally:
@@ -370,14 +421,16 @@ class Mail(Connector):
                 pass
         # 网络都走完了才写库，不长时间占着写锁
         n = skipped = 0
-        for t, u, mine, m in sorted(got, key=lambda x: x[:2]):
+        for t, u, mine, m, cut in sorted(got, key=lambda x: x[:2]):
             try:
                 own = (_addrs(m, "From") or [("", "")])[0][1] == s["address"]
                 # 收件箱里发件人是自己的：真的那份在已发送里，别的可能是冒充，都不收
                 if not mine and (own or is_robot(m, s["skip_from"])):
                     skipped += 1
                     continue
-                n += store.insert_message(con, self.to_message(con, m, t, mine, s["address"]))
+                row = self.to_message(con, m, t, mine, s["address"])
+                files = mail_files.collect(self.cfg, m, truncated=cut)
+                n += store.insert_message(con, {**row, "mail_files": json.dumps(files, ensure_ascii=False)})
             except Exception as e:  # noqa: BLE001  一封写坏的不挡后面的
                 log(f"有一封邮件读不了，跳过：{type(e).__name__}: {e}")
                 skipped += 1
@@ -428,6 +481,12 @@ class Mail(Connector):
         return {"ok": True}
 
     def explain(self, errors):
+        outlook = [e for e in errors if e.startswith("Outlook：")]
+        company = self._explain_imap([e for e in errors if not e.startswith("Outlook：")])
+        return "；".join(e for e in [company, *outlook] if e)
+
+    @staticmethod
+    def _explain_imap(errors):
         if not errors:
             return ""
         if "没配邮箱" in errors:
@@ -449,12 +508,12 @@ class Mail(Connector):
     def label(self, conv, channel, rows):
         """标题"对方：主题"；位置里写明回信会发到哪个地址。"""
         if not rows:
-            return "邮件", "邮件"
+            return _place(conv), _place(conv)
         last_in = next((r for r in reversed(rows) if r["inbound"]), None)
         who = last_in["sender"] if last_in else rows[-1]["receiver"]
         subject = self._subject(rows[-1]["content"])[:30]
         title = "：".join(x for x in (who, subject) if x) or "邮件"
-        return title.replace(" · ", " "), f"邮件 · {last_in['sender_no']}" if last_in else "邮件"
+        return title.replace(" · ", " "), _place(conv, last_in["sender_no"] if last_in else "")
 
     # ---------- 做 ----------
     def reply_to(self, conv, channel, title):
@@ -463,38 +522,56 @@ class Mail(Connector):
     def risk(self, action, item):
         return RISK_EXTERNAL   # 永远等本人点
 
+    def _sender(self, conv):
+        if (conv or "").startswith("o:"):
+            from .. import outlook_auth
+            state = outlook_auth.status(self.cfg)
+            if browser_reply(conv, state):
+                return {"ok": False, "error": "请在 Outlook 网页核对原信和收件人后发送，me 未发送"}
+            address = state.get("address", "")
+            if not (address and state.get("enabled") and state.get("connected") and conv.startswith(outlook_prefix(address))):
+                return {"ok": False, "error": "原 Outlook 账号未连接或已停用，没发出去"}
+            return {"address": address, "outlook": True}
+        s = mail_settings.load(self.cfg)
+        if not s["enabled"] or not s["address"] or not s["password"]:
+            return {"ok": False, "error": "邮箱没配好或者关着，去「设置」里看"}
+        return s
+
     def act(self, action, con, item, text):
         if action != "send_text":
             raise ValueError(f"邮件不支持动作 {action}")
-        s = mail_settings.load(self.cfg)
-        address = s["address"]
-        if not s["enabled"] or not address or not s["password"]:
-            return {"ok": False, "error": "邮箱没配好或者关着，去「设置」里看"}
+        s = self._sender(item["conv"])
+        if "error" in s:
+            return s
         row = con.execute("select * from messages where conv=? and source='mail' and inbound=1 and msg_time<=? "
                           "order by msg_time desc, rowid desc limit 1", (item["conv"], item["last_msg_time"] or 0)).fetchone()
         to = row["sender_no"] if row else ""
-        if not to or item["place"] != f"邮件 · {to}":   # 只发到页面上写着的那个地址
+        if not mail_settings.ADDR_RE.fullmatch(to or "") or item["place"] != _place(item["conv"], to):
             return {"ok": False, "error": "收件人对不上，没发出去，去邮箱里回"}
         return self._deliver(con, s, to, "" if row["sender"] == to else row["sender"], "Re: " + self._subject(row["content"]),
                              MSGID_RE.findall(row["room_id"] or ""), text)
 
     def write(self, con, item, to, text, cc=(), reply_to="", subject="", quote=True, files=()):
         """办理对话里写信。回哪封（reply_to：资料里的信编号）、抄送谁、带不带原信，都由模型定；不写回哪封就新起一封。"""
-        s = mail_settings.load(self.cfg)
-        if not s["enabled"] or not s["address"] or not s["password"]:
-            return {"ok": False, "error": "邮箱没配好或者关着，去「设置」里看"}
         to = to.strip().lower()
         if isinstance(cc, str):
             cc = re.split(r"[,，;；、\s]+", cc)
         cc = [str(x).strip().lower() for x in cc or () if str(x).strip()]
         if not all(mail_settings.ADDR_RE.fullmatch(x) for x in [to, *cc]):
             return {"ok": False, "error": "邮箱地址不对，没发出去"}
-        cc = list(dict.fromkeys(x for x in cc if x not in (to, s["address"].lower())))
         row = None
         if str(reply_to or "").strip():
             row = letter(con, item, reply_to)
             if not row:
                 return {"ok": False, "error": f"找不到{reply_to}，回信写资料里那封信前面的编号（信xxxxxx）"}
+        else:
+            scopes = {mailbox_prefix(c) for c in store.convs_of(con, item["id"]) if c.startswith(("o:", "m:"))}
+            if scopes - {mailbox_prefix(item["conv"])}:
+                return {"ok": False, "error": "涉及多个发件账号，请指定要回复的信件编号"}
+        s = self._sender(row["conv"] if row else item["conv"])
+        if "error" in s:
+            return s
+        cc = list(dict.fromkeys(x for x in cc if x not in (to, s["address"].lower())))
         names = known_names(row)
         if row:
             subject = "Re: " + self._subject(row["content"])
@@ -529,6 +606,30 @@ class Mail(Connector):
         except Exception as e:  # noqa: BLE001
             print(f"邮件拼不出来：{type(e).__name__}: {e}", file=sys.stderr, flush=True)
             return {"ok": False, "error": "这封信拼不出来，没发出去，去邮箱里回"}
+        outlook = s.get("outlook", False)
+        error = self._send_graph(address, m) if outlook else self._send_smtp(s, m, to, cc)
+        if error:
+            return error
+        try:   # 自己这封先记上；以后从已发送里拉到同一封，按编号去重
+            sent = email.message_from_bytes(m.as_bytes(), policy=email.policy.default)
+            store.insert_message(con, self.to_message(con, sent, int(time.time()), True, address, outlook=outlook), processed=1)
+        except Exception as e:  # noqa: BLE001  信已经发出去了
+            print(f"发出的邮件没记上：{type(e).__name__}", file=sys.stderr, flush=True)
+        return {"ok": True, "ext_id": msgid, "status": "sent", "cc": [a for _, a in cc],
+                **({"by": "Outlook"} if outlook else {})}
+
+    def _send_graph(self, address, msg):
+        from .. import outlook_auth
+        try:
+            outlook_auth.send(self.cfg, address, msg.as_bytes(policy=email.policy.SMTP))
+        except outlook_auth.OutlookError as e:
+            return {"ok": False, "error": str(e), "unknown": e.unknown}
+        except Exception as e:  # noqa: BLE001  请求可能已送达，绝不自动重发
+            print(f"Outlook 发送中断：{type(e).__name__}", file=sys.stderr, flush=True)
+            return {"ok": False, "unknown": True, "error": "发送结果没确认，请去 Outlook 检查已发送"}
+
+    def _send_smtp(self, s, m, to, cc):
+        address = s["address"]
         try:
             box = self.smtp(s["smtp_host"])
         except Exception as e:  # noqa: BLE001
@@ -554,12 +655,6 @@ class Mail(Connector):
                 box.quit()
             except Exception:  # noqa: BLE001
                 pass
-        try:   # 自己这封先记上；以后从已发送里拉到同一封，按编号去重
-            store.insert_message(con, self.to_message(con, email.message_from_bytes(m.as_bytes(), policy=email.policy.default),
-                                                      int(time.time()), True, address), processed=1)
-        except Exception as e:  # noqa: BLE001  信已经发出去了
-            print(f"发出的邮件没记上：{type(e).__name__}: {e}", file=sys.stderr, flush=True)
-        return {"ok": True, "ext_id": msgid, "status": "sent", "cc": [a for _, a in cc]}
 
     def track(self, ext_id):
         return "sent"   # 服务器收下就算发出

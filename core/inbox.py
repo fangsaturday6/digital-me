@@ -10,6 +10,8 @@ import json
 import re
 import time
 
+from .connectors.mail import mailbox_prefix
+
 MAX_TRIES = 3
 MAX_TIMERS = 3   # 每件事最多几个活着的跟进
 AWAIT_DAYS = 7   # 等一个人回复最多等几天，过了就不再拦他的消息
@@ -151,13 +153,13 @@ def route_replies(con, now=None, me=""):
     """拉取后、分拣前：属于正在办的事的回复，直接归到那件事，不再分拣成新事情。返回归了几条。
 
     两种认法（docs/ALWAYS-ON.md 3.4）：
-    1. 在等这个人（awaits）：他在任何渠道发来的话都转过去。同一个人同时在等几件事时每件都交一份，由那件事的智能体自己判断。
+    1. 在等这个人（awaits）：公司渠道之间仍然互通，个人 Outlook 只在同一账号里匹配。
     2. 同一封邮件的回复：主题去掉「回复：/Re:」后对得上、收发人有重合，归到原邮件所在的、有办理对话的那件事
        （回复没带回复链时会落到新的邮件会话里，钱明远那封就是这样）。
     归过去的消息标成已处理。事情已经关了的，那条等待作废，消息照常分拣。"""
     now = int(now or time.time())
     live = []
-    for w in con.execute("select a.*, i.status as item_status from awaits a left join items i on i.id=a.item_id "
+    for w in con.execute("select a.*, i.status as item_status, i.conv from awaits a left join items i on i.id=a.item_id "
                          "where a.status='open'").fetchall():
         if w["item_status"] == "open" and w["at"] > now - AWAIT_DAYS * 86400:
             live.append(w)
@@ -169,15 +171,18 @@ def route_replies(con, now=None, me=""):
     n = 0
     for m in con.execute("select * from messages where processed=0 and inbound=1 order by msg_time").fetchall():
         sender, addr = str(m["sender"] or ""), str(m["sender_no"] or "").lower()
+        scope = mailbox_prefix(m["conv"])
         hits = {}
         for w in live:
+            if mailbox_prefix(w["conv"]) != scope:
+                continue
             if m["msg_time"] >= w["at"] - 60 and ((sender and sender == w["person"]) or (w["addr"] and addr == w["addr"])):
                 if not m["channel"].endswith("group") or m["at_me"] or w["channel"] == m["channel"]:
                     hits.setdefault(w["item_id"], (w["person"], "await"))
         subj = subject_of(m["content"]) if m["source"] == "mail" else ""
         if subj:
             mine = people_of(m) - {me}
-            for item_id, orig_people, orig_time in threads.get(subj, []):
+            for item_id, orig_people, orig_time in threads.get((scope, subj), []):
                 if orig_time <= m["msg_time"] and mine & orig_people:
                     hits.setdefault(item_id, (sender, "thread"))
         if not hits:
@@ -190,10 +195,10 @@ def route_replies(con, now=None, me=""):
 
 
 def _mail_threads(con, now):
-    """正在办（开着、有办理对话）的事里的邮件：{去掉回复前缀的主题: [(事情id, 收发人, 时间)]}。并进来的会话也算。"""
+    """按邮箱和主题索引正在办的邮件。手动并入的其他邮箱邮件不能自动唤醒主事项。"""
     out = {}
     rows = con.execute(
-        "select i.id as item_id, m.* from items i join messages m on m.conv=i.conv or m.conv in "
+        "select i.id as item_id, i.conv as item_conv, m.* from items i join messages m on m.conv=i.conv or m.conv in "
         "(select conv from item_parts c where c.item_id=i.id) or m.conv in "   # 转给它的回复所在的邮件会话也算
         "(select r.conv from events e join messages r on r.key=json_extract(e.body,'$.msg') "
         "where e.part='task:'||i.id and e.kind='reply' and not exists(select 1 from meta where k='not-mine:'||r.key||':'||i.id)) "
@@ -201,8 +206,9 @@ def _mail_threads(con, now):
         "and m.source='mail' and m.msg_time>?", (now - THREAD_DAYS * 86400,)).fetchall()
     for r in rows:
         subj = subject_of(r["content"])
-        if subj:
-            out.setdefault(subj, []).append((r["item_id"], people_of(r), r["msg_time"]))
+        scope = mailbox_prefix(r["conv"])
+        if subj and scope == mailbox_prefix(r["item_conv"]):
+            out.setdefault((scope, subj), []).append((r["item_id"], people_of(r), r["msg_time"]))
     return out
 
 

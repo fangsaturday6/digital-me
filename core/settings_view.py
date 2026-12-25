@@ -1,5 +1,5 @@
 """设置弹框的全部状态，一次读完（GET /api/settings）。分类名和页面左栏一致；每一项和它自己的接口返回的一样。"""
-from . import account, autoreply, engine, mail_settings, perms, rules, schedules, settings, sites
+from . import account, autoreply, engine, mail_settings, outlook_auth, perms, rules, schedules, settings, sites
 from .connectors import wecom_external
 
 
@@ -32,7 +32,8 @@ def grants(cfg, cards):
 def to_json(con, cfg, cards, mail=False):
     s = settings.to_json(cfg)
     return {**s, "bad": bad(cfg), "sections": {
-        "account": {**account.to_json(cfg), "mail": mail_settings.to_json(cfg) if mail else None},
+        "account": {**account.to_json(cfg), "mail": mail_settings.to_json(cfg) if mail else None,
+                    "outlook": outlook_auth.status(cfg) if mail and not cfg.guest else None},
         "engine": engine.to_json(cfg), "sites": sites.to_json(cfg), "rules": rules.to_json(cfg, con),
         "perms": {"caps": s["caps"], "grants": grants(cfg, cards)},
         "schedules": schedules.to_json(con, cfg)}}
