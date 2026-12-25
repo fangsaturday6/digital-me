@@ -178,7 +178,8 @@ def test_errors_are_human_words(cfg, con):
     assert t["status"] == "failed" and "重新登录" in t["error"] and "raw" not in t["error"]
     m.start("t1", "继续")
     drive(m, con)
-    assert "中途断了" in talk.get(con, tid)["error"]
+    assert talk.engine.paused(cfg) and m.tick(spawn=False) == []
+    assert con.execute("select count(*) from events where status='pending'").fetchone()[0] == 1
 
 
 def test_refusals_and_recover(cfg, con):
@@ -214,11 +215,12 @@ def test_crash_does_not_stay_running(cfg, con, monkeypatch):
     assert talk.get(con, tid)["status"] == "failed" and tid not in m.active
 
 
-def test_browser_pick_and_fallback(cfg, con, monkeypatch):
+def test_browser_login_failure_never_retries_with_other_token(cfg, con, monkeypatch):
     from types import SimpleNamespace as NS
     from core import browser
     item(con)
     monkeypatch.setenv(talk.TOKEN_ENV, "x")
+    monkeypatch.setattr(browser, "mcp", lambda work: {})  # 未安装专用窗口工具才回退到插件
     monkeypatch.setattr(browser, "_ready", {"at": 0.0, "ok": False})
     calls = []
     run = lambda *a, **k: calls.append(1) or NS(stdout='{"loggedIn": true}')  # noqa: E731
@@ -227,10 +229,9 @@ def test_browser_pick_and_fallback(cfg, con, monkeypatch):
     sc = Script(m, ["S", ("err", "oauth expired")], ["S", ("end",)])
     tid = m.start("t1")["talk_id"]
     drive(m, con)
-    a, b = sc.opts
-    assert talk.get(con, tid)["status"] == "idle"
+    [a] = sc.opts
+    assert talk.get(con, tid)["status"] == "failed" and talk.engine.paused(cfg)
     assert "chrome" in a.extra_args and talk.TOKEN_ENV not in a.env
-    assert "no-chrome" in b.extra_args and b.env[talk.TOKEN_ENV] == "x"
 
 
 def test_tool_event_keeps_description(cfg, con):

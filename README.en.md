@@ -50,7 +50,7 @@ See [docs/ALWAYS-ON.md](docs/ALWAYS-ON.md) for the detailed design and [DESIGN.m
 ## Quick start
 
 Requirements: macOS (background services use launchd), Python 3.11+, [uv](https://docs.astral.sh/uv/),
-and a logged-in [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) (the `claude` command works).
+and access to Claude, Codex or WorkBuddy Code.
 
 ```bash
 git clone https://github.com/fangsaturday6/digital-me.git
@@ -79,6 +79,8 @@ repository and are never echoed back to the page.
 
 To keep it running in the background, copy the plists under `users/alice/launchd/` to `~/Library/LaunchAgents/`
 and `launchctl load` them.
+
+For WorkBuddy, open **Settings → Model** and install the [official CLI](https://www.codebuddy.cn/docs/cli/quickstart) using the Install button. This requires Node.js and npm. Sign in with a CLI-enabled account in the terminal, then select WorkBuddy. A small test request uses account credits. The current provider stays active until the test succeeds. To override the default model, set `model` under `[workbuddy]` in your personal `config.toml`. Tools go through me’s permission checks. On macOS the shell tool requires the local Codex CLI for sandboxing.
 
 ## Message sources
 

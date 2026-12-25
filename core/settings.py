@@ -1,8 +1,10 @@
 """每个人的开关（DESIGN Q62），存在 data/settings.json。每次现读：拉取、网页是不同进程，谁改了都马上生效。"""
-import fcntl
 import json
 import os
 import time
+from contextlib import contextmanager
+
+from . import oslib
 
 AUTO = ("off", "shadow", "on")             # 自动回复：关 / 影子（只记不发）/ 开
 CAPS = ("todos", "go", "browser", "meetings", "mail")
@@ -32,7 +34,9 @@ def load(cfg):
     out = {"auto": raw.get("auto") if raw.get("auto") in AUTO else "off",
            "disabled": raw.get("disabled") is True or broken, "auto_why": str(raw.get("auto_why") or ""),
            "verified": raw.get("verified") if isinstance(raw.get("verified"), dict) else {},
-           "employee_no": str(raw.get("employee_no") or "")}
+           "employee_no": str(raw.get("employee_no") or ""),
+           "setup": str(raw.get("setup") or ""),              # 首次引导还差哪一步：engine / was / 空
+           "engine": str(raw.get("engine") or "claude")}      # 用哪个模型，见 core/engine.py
     for k in CAPS:
         own = k in ("go", "browser") or k in cfg.config_sources
         default = not broken and (k == "todos" or (own and not cfg.guest))   # 办事情：谁都默认开
@@ -56,20 +60,32 @@ def go_block(cfg):
     return TODOS_OFF if not s["todos"] else "" if s["go"] else "「去办」没开，在设置里打开"
 
 
-def update(cfg, **fields):
+@contextmanager
+def write_lock(cfg):
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     fd = os.open(cfg.data_dir / ".settings.lock", os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        merged = {**(_read(cfg) or {}), **fields}
-        d = {k: v for k, v in merged.items() if k != "only"}
-        p = path(cfg)
-        tmp = p.with_name(f".settings.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.chmod(0o600)
-        os.replace(tmp, p)
+        oslib.lock(fd)
+        yield
     finally:
         os.close(fd)
+
+
+def update(cfg, **fields):
+    with write_lock(cfg):
+        write_locked(cfg, **fields)
+
+
+def write_locked(cfg, **fields):
+    """在 write_lock 内更新设置。"""
+    raw = _read(cfg) or {}
+    merged = {**raw, **fields}
+    d = {k: v for k, v in merged.items() if k != "only"}
+    p = path(cfg)
+    tmp = p.with_name(f".settings.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.chmod(0o600)
+    os.replace(tmp, p)
 
 
 def sources(cfg, s=None):
@@ -87,7 +103,7 @@ def ready(cfg, s=None):
 
 def to_json(cfg):
     s = load(cfg)
-    return {"auto": s["auto"], "auto_why": s["auto_why"], "disabled": s["disabled"],
+    return {"engine": s["engine"], "auto": s["auto"], "auto_why": s["auto_why"], "disabled": s["disabled"],
             "caps": {k: {"on": s[k], "locked": locked(cfg, k), "why": lock_why(cfg, k)} for k in CAPS}}
 
 

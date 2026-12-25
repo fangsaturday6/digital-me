@@ -285,6 +285,38 @@ def test_run_error_retries(cfg, con):
     assert (e["status"], e["tries"]) == ("pending", 1) and store.meta_get(con, "triage_error")
 
 
+def test_run_auth_error_keeps_messages_and_pauses(cfg, con):
+    """Claude 登录失效：消息不算失败次数、原样留着，分拣跨重启暂停，调度不再空转。"""
+    add_msg(con, conv=ZMC, sender="钱明远", content="同意", t=1000)
+    sort.enqueue(con, cfg, {"wecom": FakeConn()}, 2000)
+    con.commit()
+
+    attempts = []
+
+    class Revoked:
+        def __init__(self, opts):
+            pass
+
+        async def connect(self):
+            attempts.append(1)
+            raise RuntimeError("Failed to authenticate: OAuth token revoked. Please log in again")
+
+    s = sort.Sorter(cfg, {"wecom": FakeConn()}, log=lambda *a: None, client_cls=Revoked)
+    for _ in range(5):
+        s.run(sort.part_of(ZMC))
+    e = con.execute("select status, tries from events").fetchone()
+    assert (e["status"], e["tries"]) == ("pending", 0) and s.paused()
+    assert "登录" in store.meta_get(con, "triage_error")
+    m = talk.Manager(cfg, {}, log=lambda *a: None, notify_fn=lambda *a, **k: False)
+    m.sorter = s
+    assert m.tick(spawn=False) == []
+    assert attempts == [1]
+    m.sorter = sort.Sorter(cfg, {})
+    assert m.sorter.paused(10**11) and m.tick(spawn=False) == []
+    sort.settings.update(cfg, engine="codex")
+    assert m.tick(spawn=False) == [sort.part_of(ZMC)]
+
+
 def test_manager_schedules_new_parts(cfg, con):
     add_msg(con, conv=ZMC, sender="钱明远", content="同意", t=1000)
     sort.enqueue(con, cfg, {"wecom": FakeConn()}, 2000)
@@ -292,7 +324,7 @@ def test_manager_schedules_new_parts(cfg, con):
     m = talk.Manager(cfg, {}, log=lambda *a: None, notify_fn=lambda *a, **k: False)
     assert m.tick(spawn=False) == []          # 没开分拣 run：不动
     assert con.execute("select status from events").fetchone()[0] == "pending"
-    m.sorter = object()
+    m.sorter = sort.Sorter(cfg, {}, log=lambda *a: None)
     assert m.tick(spawn=False) == ["new:" + ZMC]
     assert m.tick(spawn=False) == []          # 正在跑：不重复开
 

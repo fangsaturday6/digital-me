@@ -23,6 +23,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from . import oslib
+
 # ---------- 只看不动的命令（原 core/look.py） ----------
 # 命令 → 允许的选项（整词匹配）。不认会写文件、执行程序、跟着软链接走的选项
 FLAGS = {
@@ -113,7 +115,7 @@ def _one(work, argv, base=None, also=()):
             continue
         hit = next((os.path.realpath(d) for d in also if d and _under(full, os.path.realpath(d))), None)
         if hit:   # 记忆、技能这类随便看的目录：只看目录里面那段像不像密钥（技能目录本身在 ~/.claude 下）
-            if SECRET.search(os.path.relpath(full, hit)):
+            if SECRET.search(oslib.posix(os.path.relpath(full, hit))):
                 return ""
             continue
         if secret(full) or secret(os.path.join(base, p)):
@@ -170,7 +172,7 @@ SENDS = re.compile(r"(^|_)(send|post|reply|publish|invite|delete|create|remove|l
 
 
 def secret(path):
-    return bool(SECRET.search(os.path.realpath(os.path.expanduser(str(path or "")))))
+    return bool(SECRET.search(oslib.posix(os.path.realpath(os.path.expanduser(str(path or ""))))))
 
 
 def host(url):
@@ -264,7 +266,7 @@ FILE_WRITE = {"Edit": "file_path", "Write": "file_path", "NotebookEdit": "notebo
 FREE = {"Skill", "ToolSearch", "Task", "Agent", "TodoWrite"}   # 本身不动东西；子任务里的工具同样过这道闸
 BATCH = CHROME + "browser_batch"   # 没跑在自动模式时，一批动作看不清，要一步一步来
 ASKABLE = {"Bash", "WebFetch", "WebSearch"} | set(FILE_READ) | set(FILE_WRITE)
-PROTECTED = {".git", ".claude", ".mcp.json"}
+PROTECTED = {".git", ".claude", ".codebuddy", ".workbuddy", ".mcp.json"}
 
 
 def inside(work, path, write=False):
@@ -375,7 +377,7 @@ def _own(spec, tool, inp):
     work, mem, sk = spec["work"], spec.get("memory"), spec.get("skills")
     if tool in FILE_READ:
         pat = str(inp.get("pattern") or "") if tool == "Glob" else ""
-        if pat.startswith(("/", "~")) or ".." in pat.split("/"):
+        if pat.startswith(("/", "~", "\\")) or os.path.isabs(pat) or os.path.splitdrive(pat)[0] or ".." in re.split(r"[/\\]", pat):
             return False
         p = inp.get(FILE_READ[tool])
         if inside(work, p if p else (work if tool != "Read" else "")):
@@ -384,7 +386,7 @@ def _own(spec, tool, inp):
             return True
         if sk and tool != "Glob" and inside(sk, p):   # 技能目录在 ~/.claude 下，只看里面那段像不像密钥
             rel = os.path.relpath(os.path.realpath(os.path.join(work, os.path.expanduser(str(p)))), os.path.realpath(sk))
-            return not SECRET.search(rel)
+            return not SECRET.search(oslib.posix(rel))
         return False
     if tool in FILE_WRITE:
         p = inp.get(FILE_WRITE[tool])
@@ -450,11 +452,12 @@ def path(cfg):
 
 
 def default_deny():
-    h = os.path.realpath(os.path.expanduser("~"))
+    h = oslib.posix(os.path.realpath(os.path.expanduser("~")))
     from . import config
-    root = os.path.realpath(config.ROOT)
+    root = oslib.posix(os.path.realpath(config.ROOT))
     out = []
-    for p in (f"{h}/.config/me/**", f"{h}/.config/me-mail/**", f"{h}/.ssh/**", f"{h}/.aws/**", f"{h}/.gnupg/**",
+    for p in (f"{h}/.config/me/**", f"{h}/.config/me-mail/**", f"{h}/.codebuddy/**", f"{h}/.workbuddy/**",
+              f"{h}/.codebuddy.json", f"{h}/.workbuddy-key-fallback", f"{h}/.ssh/**", f"{h}/.aws/**", f"{h}/.gnupg/**",
               f"{root}/users/*/data/*.db", f"{root}/users/*/data/*.db-wal", f"{root}/users/*/data/*.db-shm"):
         out += [f"Read(/{p})", f"Edit(/{p})"]
     return out
@@ -638,7 +641,7 @@ def _path_hit(rules, tool, p):
     want = "Read" if tool in FILE_READ else "Edit" if tool in FILE_WRITE else ""
     if not want or not p:
         return False
-    real = os.path.realpath(p)
+    real, p = oslib.posix(os.path.realpath(p)), oslib.posix(p)
     for r in rules:
         m = re.fullmatch(r"(Read|Edit)\((.+)\)", r)
         if m and m.group(1) == want and (fnmatch.fnmatch(real, _glob(m.group(2))) or fnmatch.fnmatch(p, _glob(m.group(2)))):

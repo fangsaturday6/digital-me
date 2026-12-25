@@ -15,7 +15,7 @@ DEVICE = {"unbound": "WAS 里还没有给这个账号分配设备", "unavailable
 
 
 def default_path(user):
-    return Path.home() / ".config" / "me" / f"{user}.env"
+    return config_mod.KEYS / f"{user}.env"
 
 
 def _fp(v):
@@ -29,6 +29,26 @@ def to_json(cfg):
             "bff": {"has": bool(env.get("BFF_KEY")), "ok": bool(v.get("bff")) and v.get("bff") == _fp(env.get("BFF_KEY"))},
             "was": {"has": bool(env.get("WAS_API_KEY")), "ok": bool(v.get("was")) and v.get("was") == _fp(env.get("WAS_API_KEY")),
                     "tested": bool(v.get("test")) and v.get("test") == _fp(env.get("WAS_API_KEY"))}}
+
+
+def key_file(cfg):
+    """页面上填的 Key 存哪：每人一个文件，config.creds 总会读它。别的凭证文件是本人自己维护的，不动。"""
+    return default_path(cfg.user)
+
+
+def write_keys(cfg, new):
+    """合并写进 key_file（0600）；值是空串就删掉那一项。"""
+    if not new:
+        return
+    p = key_file(cfg)
+    merged = {k: v for k, v in {**config_mod.read_env(p), **new}.items() if v}
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("".join(f"{k}='{v}'\n" for k, v in merged.items()))
+    os.replace(tmp, p)
 
 
 def check_bff(cfg, key, call=people.call):

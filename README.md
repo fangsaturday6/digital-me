@@ -40,7 +40,7 @@ me 替你盯着企业微信、邮件和会议：看出哪些是要你回的话�
 ## 快速开始
 
 需要：macOS（后台服务用 launchd）、Python 3.11+、[uv](https://docs.astral.sh/uv/)、
-已登录的 [Claude Code](https://docs.claude.com/en/docs/claude-code/overview)（`claude` 命令能用）。
+可用的 Claude、Codex 或 WorkBuddy Code 账号。
 
 ```bash
 git clone https://github.com/fangsaturday6/digital-me.git
@@ -67,6 +67,10 @@ uv sync
 存在 `~/.config/me/<用户>.env`（权限 0600），不会进仓库，也不会回显到页面上。
 
 要常驻后台，把 `users/alice/launchd/` 下的 plist 拷到 `~/Library/LaunchAgents/` 再 `launchctl load`。
+
+**WorkBuddy** 在「设置 → 模型」里选。点「安装」会通过 npm 安装[腾讯官方 CLI](https://www.codebuddy.cn/docs/cli/quickstart)，电脑上需要先有 Node.js 和 npm。已安装的点「登录」，在终端选择国内站（Chinese Site），用有 CLI 权限的 WorkBuddy 账号登录。回到 me 选中 WorkBuddy 后，会消耗少量积分验证一次，通过才切换。可随时选回 Codex。
+
+默认使用 CLI 的模型。如需指定，在个人 `config.toml` 的 `[workbuddy]` 下填 `model = "模型 ID"`。工具仍走 me 的授权规则。macOS 上的命令执行借用本机 Codex 的沙箱，没有可用的 Codex CLI 时不开放命令工具。
 
 ## 消息来源
 

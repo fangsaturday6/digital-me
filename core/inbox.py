@@ -64,6 +64,12 @@ def retry(con, ids):
                     "where id=?", (MAX_TRIES, i))
 
 
+def release(con, ids):
+    """不是这批消息的错（比如 Claude 登录失效）：原样退回待办，不算重试次数。"""
+    if ids:
+        con.execute(f"update events set status='pending' where id in ({','.join('?' * len(ids))})", list(ids))
+
+
 def drop_pending(con, part, now=None):
     """本人叫停：这件事还没处理的事件都不要了。"""
     con.execute("update events set status='done', done_at=? where part=? and status in ('pending','running')",

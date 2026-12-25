@@ -9,7 +9,7 @@
 """
 import os
 
-from . import perms
+from . import oslib, perms
 
 NAME = "CLAUDE.md"
 ASKS_MAX = 60        # 「我的要求」最多带几条（新的在前）
@@ -75,7 +75,9 @@ def sync(cfg):
 
 def instructions(cfg):
     """放进系统提示的那段：CLAUDE.md 全文。"""
-    return f"\n\n下面是{cfg.me}的指令（{path(cfg)}）：\n" + sync(cfg)
+    from . import engine
+    text = render(cfg) if engine.name(cfg) in engine.LOCAL_AGENTS else sync(cfg)
+    return f"\n\n下面是{cfg.me}的指令（{path(cfg)}）：\n" + text
 
 
 def settings(cfg, memory=True):
@@ -96,7 +98,7 @@ def sandbox(cfg):
     外网按域名放行（模型带上域名重跑，自动模式再判断）；往文件夹外写被拦，下面的缓存目录和 [talk] sandbox_write 除外。
     autoAllowBashIfSandboxed 关掉：沙箱里的命令照样过自动模式的检查（默认开着会跳过）。[talk] sandbox = false 整个关掉（回退用）。"""
     w = cfg.extra.get("talk", {})
-    if w.get("sandbox", True) is False:
+    if w.get("sandbox", True) is False or oslib.WIN:
         return None
     extra = [str(x) for x in w.get("sandbox_write", []) if isinstance(x, str) and x.strip()]
     write = [os.path.expanduser(x) for x in (*SANDBOX_WRITE, *extra)]

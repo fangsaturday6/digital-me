@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import account, actions, autoreply, connectors, humans, rules, settings, distill, feedback, perms, mail_settings, media, meetings, notify, pipeline, proposals, skills, store, talk
+from . import account, actions, autoreply, connectors, engine, humans, rules, settings, distill, feedback, perms, mail_settings, media, meetings, notify, pipeline, proposals, skills, store, talk
 from . import cards as cards_mod
 from . import memory as memory_mod
 from .mask import mask
@@ -271,6 +271,7 @@ def state_json(con, cfg=None):
             "meetings": cfg is not None and "meetings" in cfg.sources,
             "mail": cfg is not None and "mail" in cfg.sources,
             "user": cfg.user if cfg else "", "me": cfg.me if cfg else "", "guest": bool(cfg and cfg.guest),
+            "setup": settings.load(cfg)["setup"] if cfg else "",
             "ready": cfg is None or settings.ready(cfg), "settings": settings.to_json(cfg) if cfg else None,
             "asks": open_asks(con), "notices": notify.pending(con), "counts": counts(con, cfg)}
 
@@ -454,6 +455,8 @@ def make_handler(app):
                     self._json(rules.to_json(app.cfg))
                 elif self.path == "/api/account":
                     self._json(account.to_json(app.cfg))
+                elif self.path == "/api/engine":
+                    self._json(engine.to_json(app.cfg))
                 elif self.path == "/api/auto":
                     self._json({"list": autoreply.to_json(con), "auto": settings.load(app.cfg)["auto"]})
                 elif self.path == "/api/grants":
@@ -562,6 +565,12 @@ def make_handler(app):
                 return account.save(app.cfg, body)   # serve 里的拉取线程每轮现查账号，核对过下一轮就开始拉
             if p == "/api/account/test":
                 return account.test_send(app.cfg, app.conns["wecom"]) if "wecom" in app.conns else {"ok": False, "error": "没接企微"}
+            if p == "/api/engine":
+                return engine.save(app.cfg, body)
+            if p == "/api/engine/test":
+                return engine.test(app.cfg)
+            if p == "/api/engine/setup":
+                return engine.setup(app.cfg, body)
             if p == "/api/account/confirm":
                 return account.confirm(app.cfg)
             return None

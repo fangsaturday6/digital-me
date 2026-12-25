@@ -179,3 +179,18 @@ def test_token_kept_out_of_process_env(tmp_path, monkeypatch):
     with pytest.raises(llm.LLMError):
         llm.run_claude("p", "s", {}, tmp_path, runner=runner)
     assert seen["env"][llm.TOKEN_ENV] == "from-env"
+
+
+@pytest.mark.parametrize("fields", [{"error": "authentication_failed"}, {"is_error": True, "api_error_status": 401},
+                                    {"is_error": True, "errors": ["OAuth token revoked"]}])
+def test_structured_login_failures(fields, tmp_path):
+    with pytest.raises(llm.AuthError):
+        llm.check_auth(SimpleNamespace(**fields))
+    with pytest.raises(llm.AuthError):
+        llm.run_claude("q", "", {}, tmp_path, runner=runner(json.dumps(fields), code=1))
+
+
+def test_not_login_failures():
+    for fields in ({"result": "401 OAuth", "is_error": False}, {"is_error": True, "api_error_status": 429},
+                   {"is_error": True, "result": "OAuth proxy timeout"}):
+        llm.check_auth(SimpleNamespace(**fields))

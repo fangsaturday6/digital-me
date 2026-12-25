@@ -41,6 +41,7 @@ def _tmp_root(tmp_path, monkeypatch):
     """团队技能目录 shared/cards 一律指到临时目录，不读也不写仓库里真的 shared/。"""
     root = tmp_path / "repo"
     monkeypatch.setattr(config, "SHARED", root / "shared")
+    monkeypatch.setattr(config, "KEYS", tmp_path / "keys")      # 绝不写到本机真的 ~/.config/me
     return root
 
 

@@ -47,6 +47,9 @@ button{font:inherit;cursor:pointer}
 .human .grow,.menu-row .grow{flex:1;min-width:0}
 .autotag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--gray-chip);color:var(--gray-chip-text);white-space:nowrap}
 .autotag.on{background:var(--ok-bg);color:var(--ok-text)}.autotag.shadow{background:var(--rule-bg);color:var(--rule)}.autotag.bad{background:var(--bad-bg);color:var(--bad)}
+.set-row{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 0;border-bottom:1px solid var(--line)}.set-row .pick{all:unset;cursor:pointer;flex:1;min-width:0}.set-row .pick:focus-visible{outline:2px solid var(--accent);border-radius:6px}.set-row .pick b,.set-row .pick .meta{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.set-row .bad{color:var(--bad)}.set-row input[type=radio]{width:18px;height:18px;flex:none;margin:0;accent-color:var(--accent)}.set-row label.grow{font:inherit;color:inherit;cursor:pointer;padding:10px 0}.set-row .grow .meta{overflow-wrap:anywhere}
+.set-more{padding:16px 0 20px;border-bottom:1px solid var(--line)}.set-acts{display:flex;justify-content:flex-end;gap:8px}
+.set-row .grow{flex:1;min-width:0}.set-row{flex-wrap:wrap}
 .menu-row{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 10px;border-radius:10px}.menu-row:hover{background:var(--hover)}.menu-row:focus-visible{outline:2px solid var(--accent)}
 #rules-text{width:100%;min-height:46vh;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--soft);color:var(--text);font:inherit}
 .cap-row{display:flex;align-items:center;gap:10px;padding:10px 0}.cap-row .grow{flex:1}.cap-row input{width:auto;flex:none;margin:0}
@@ -513,10 +516,25 @@ details pre{white-space:pre-wrap;background:var(--soft);border-radius:10px;paddi
     <button id="menu-rules" class="menu-row" type="button"><span class="grow">规则</span></button>
     <button id="menu-auto" class="menu-row" type="button"><span class="grow">自动回复</span><span id="menu-auto-state"></span></button>
     <button id="menu-caps" class="menu-row" type="button"><span class="grow">能力</span></button>
+    <button id="menu-engine" class="menu-row" type="button"><span class="grow">模型</span></button>
     <button id="menu-account" class="menu-row" type="button"><span class="grow">账号</span><span id="menu-account-state"></span></button>
     <button id="menu-mail" class="menu-row" type="button"><span class="grow">邮箱</span></button>
   </div>
   <div class="dlg-foot end"><button id="menu-close" class="btn" type="button">关闭</button></div>
+</dialog>
+
+<dialog id="dlg-engine" aria-labelledby="dlg-engine-title">
+  <div class="dlg-head"><h2 id="dlg-engine-title">模型</h2></div>
+  <section id="set-engine" aria-label="模型" class="dlg-body"><form id="engine-form" autocomplete="off" novalidate>
+    <div id="engine-error" class="ask bad" role="alert" hidden></div>
+    <div id="engine-list" role="radiogroup" aria-label="用哪个模型"></div>
+    <div id="engine-key-box" class="set-form set-more" hidden>
+      <div class="field"><label for="engine-key">密钥</label><input id="engine-key" type="password" maxlength="512" autocomplete="new-password"></div>
+      <div class="field"><label for="engine-url">网关地址</label><input id="engine-url" type="url" maxlength="300" placeholder="公司给了才填"></div>
+      <div class="set-acts"><button id="engine-save" class="btn primary" type="submit">保存并试一下</button></div></div>
+  </form></section>
+
+  <div class="dlg-foot end"><button id="engine-close" class="btn" type="button">关闭</button></div>
 </dialog>
 
 <dialog id="dlg-rules" aria-labelledby="dlg-rules-title">
@@ -1493,6 +1511,48 @@ function gotoHuman(port, n = 0) {   // 刚建好的服务要一两秒才起来
   fetch(`http://127.0.0.1:${port}/api/state`, {mode: 'no-cors'}).then(() => { location.href = `http://127.0.0.1:${port}/`; })
     .catch(() => n < 15 ? setTimeout(() => gotoHuman(port, n + 1), 700) : toast('后台还没起来，稍后在列表里点启动'));
 }
+const ENGINES = {claude: 'Claude', codex: 'Codex', workbuddy: 'WorkBuddy', api: 'Claude 密钥'};
+const E = {pick: '', d: null};
+async function loadEngine(fresh) {
+  E.d = await api('/api/engine');
+  if (fresh) { E.pick = E.d.engine; $('engine-url').value = E.d.base_url; showErr('engine-error', null); }
+  renderEngine();
+}
+function renderEngine() {
+  const tag = {ok: '<span class="autotag on">能用</span>', out: '<span class="autotag bad">没登录</span>',
+    missing: '<span class="autotag bad">没装</span>', unknown: '<span class="autotag">待验证</span>'};
+  $('engine-list').innerHTML = Object.entries(ENGINES).map(([k, t]) => {
+    const s = E.d.states[k] || 'missing', cur = E.pick === k, api = k === 'api';
+    const ready = s === 'ok' || (k === 'workbuddy' && s === 'unknown');
+    const setup = !api && s !== 'ok', test = !api && ready && cur && !E.busy;
+    return `<div class="set-row"><input id="engine-${k}" type="radio" name="engine" value="${k}"${cur ? ' checked' : ''}${E.busy || (!api && !ready) ? ' disabled' : ''}><label class="grow" for="engine-${k}">${t}</label>
+      ${cur && E.busy ? '<span class="autotag">正在试…</span>' : api ? (s === 'ok' ? '<span class="autotag on">已填</span>' : '') : k === 'claude' && E.d.claude_paused && s === 'ok' ? '<span class="autotag bad">已暂停，手动选择并验证后启用</span>' : tag[s]}
+      ${setup ? `<button id="engine-${k}-setup" class="btn" type="button" data-esetup="${k}"${E.busy ? ' disabled' : ''}>${s === 'missing' ? '安装' : '登录'}</button>` : ''}
+      ${test ? `<button id="engine-test" class="btn${S.state.setup === 'engine' ? ' primary' : ''}" type="button">试一下</button>` : ''}</div>`;
+  }).join('');
+  $('engine-key-box').hidden = E.pick !== 'api'; $('engine-save').disabled = !!E.busy;
+  $('engine-key').placeholder = E.d.states.api === 'ok' ? '已保存，不改就留空' : '';
+}
+async function useEngine(save = true) {   // 选了就用，马上真问一句看通不通
+  if (E.busy) return;
+  E.busy = true; showErr('engine-error', null); renderEngine();
+  const body = {engine: E.pick}; if (E.pick === 'api') { body.key = $('engine-key').value; body.base_url = $('engine-url').value; }
+  let r = save ? await post('/api/engine', body) : {ok: true};
+  const pretested = save && body.engine === 'workbuddy';   // 服务端验证成功才切换，避免重复消耗积分
+  if (r.ok && save) $('engine-key').value = '';
+  if (r.ok && !pretested) r = await post('/api/engine/test', {});
+  if (!r.ok && pretested) E.pick = E.d.engine;
+  E.busy = false; await load(); await loadEngine(pretested).catch(() => renderEngine());
+  if (!r.ok) return showErr('engine-error', r);
+  toast('模型能用了');
+}
+
+async function openEngine() {
+  try {
+    await loadEngine(true);
+    swap('dlg-engine', () => {});
+  } catch { toast('本机服务没开'); }
+}
 async function openMenu() {
   const a = await post('/api/account');
   swap('dlg-menu', () => {
@@ -1560,6 +1620,16 @@ async function accountDo(b, path, body, busy) {
   return r;
 }
 function bindPeople() {
+  $('engine-form').onsubmit = e => { e.preventDefault(); useEngine(); };
+  $('engine-list').onchange = e => { E.pick = e.target.value; showErr('engine-error', null); if (E.pick === 'api') { renderEngine(); $('engine-key').focus(); } else useEngine(); };
+  $('engine-list').onclick = async e => {
+    if (e.target.id === 'engine-test') return useEngine(false);
+    const b = e.target.closest('[data-esetup]'); if (!b) return;
+    const r = await post('/api/engine/setup', {engine: b.dataset.esetup}); toast(r.ok ? '在弹出的终端窗口里照着做' : r.error); };
+  window.addEventListener('focus', () => { if ($('dlg-engine').open && !E.busy) loadEngine().catch(() => {}); });   // 从终端登录完回来，状态自己更新
+  $('menu-engine').onclick = openEngine;
+  $('engine-close').onclick = () => $('dlg-engine').close();
+  $('dlg-engine').onclose = () => { if (location.hash === '#settings/engine') history.replaceState(null, '', '#' + S.tab); };
   $('menu-rules').onclick = openRules; $('menu-auto').onclick = openAuto; $('menu-account').onclick = () => openAccount();
   $('menu-caps').onclick = () => swap('dlg-caps', renderCaps);
   $('menu-mail').onclick = () => { $('dlg-menu').close(); openSettings(); };
@@ -2041,6 +2111,7 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e =
 
 S.tab = tabFromHash();
 renderTabs();
+if (location.hash === '#settings/engine') openEngine();
 load();
 setInterval(load, 15000);
 setInterval(() => { const i = curItem(); if (S.tab === 'todos' && i && i.talk && i.talk.status === 'running' && segOf(i) === 'talk') fetchDetail(); }, 1200);

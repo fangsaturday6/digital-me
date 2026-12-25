@@ -45,7 +45,7 @@ def test_page_and_items(server, con):
     it = d["items"][0]
     assert it["where"] == "来自 张三" and it["card"] == "" and "was_ak_••••••" in it["msgs"][0]["text"]
     assert set(d["state"]) == {"last_pull", "paused", "last_error", "profile_draft", "buyer_down", "asks", "notices", "counts", "mail", "meetings",
-                               "user", "me", "guest", "ready", "settings"}
+                               "user", "me", "guest", "ready", "settings", "setup"}
 
 
 def test_drop_with_reason_records_feedback(server, con):

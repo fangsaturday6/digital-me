@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+KEYS = Path.home() / ".config" / "me"      # 每个人的 Key、网站账号；测试里换成临时目录
 SHARED = ROOT / "shared"     # 团队共用的东西（shared/cards）；测试里换成临时目录
 KNOWN = {"me", "at_me", "port", "allow_auto", "sources", "creds_files", "data_dir", "memory_dir", "wecom", "mask", "guest"}
 
@@ -106,6 +107,7 @@ def read_env(path):
 def creds(cfg):
     """按 creds_files 的顺序合并，后面的覆盖前面的。工作目录里只写路径，不写密钥本身。"""
     env = {}
-    for f in cfg.creds_files:
+    own = KEYS / f"{cfg.user}.env"      # 页面上填的都存这里（account.key_file）
+    for f in [*cfg.creds_files, own]:
         env.update(read_env(f))
     return env

@@ -17,10 +17,10 @@ import traceback
 from pathlib import Path
 
 from . import cards as cards_mod
-from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, HookMatcher, ResultMessage,
+from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher, ResultMessage,
                               SystemMessage, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage)
 
-from . import actions, browser, claude_home, connectors, inbox, llm, mail_settings, media, meetings, notify, perms, store, tools
+from . import actions, browser, claude_home, connectors, engine, inbox, llm, mail_settings, media, meetings, notify, oslib, perms, store, tools
 from . import memory as memory_mod
 from . import progress as progress_mod
 from . import settings as settings_mod
@@ -84,6 +84,7 @@ def talk_dir(cfg, talk_id):
     return cfg.data_dir / "talks" / str(int(talk_id))
 
 
+BASH = not oslib.WIN   # Windows 上 Claude 的命令行没有沙箱，拦不住命令去读密钥：先不给命令行
 NO_MCP = {"digital-buyer"}   # 本人不关注的来源，默认不给
 
 
@@ -93,7 +94,7 @@ def mcp_servers(cfg, home=None):
         d = json.loads((Path(home or Path.home()) / ".claude.json").read_text(encoding="utf-8")).get("mcpServers", {})
     except (OSError, ValueError, AttributeError):
         return {}
-    off = NO_MCP | set(cfg.extra.get("talk", {}).get("mcp_off", []))
+    off = NO_MCP | {browser.NAME, "claude-in-chrome"} | set(cfg.extra.get("talk", {}).get("mcp_off", []))
     return {k: v for k, v in d.items() if k not in off}
 
 
@@ -103,8 +104,8 @@ def skill_plugin(gate, home=None):
     (root / ".claude-plugin").mkdir(parents=True, exist_ok=True)
     (root / ".claude-plugin" / "plugin.json").write_text('{"name":"mine","version":"1.0.0"}', encoding="utf-8")
     link, src = root / "skills", Path(home or Path.home()) / ".claude" / "skills"
-    if src.is_dir() and not link.is_symlink():
-        link.symlink_to(src)
+    if src.is_dir() and not os.path.lexists(link):
+        oslib.link_dir(link, src)
     return root
 
 
@@ -393,6 +394,11 @@ class Manager:
         con = self.con()
         try:
             now = int(time.time())
+            if engine.paused(self.cfg):
+                # 认证暂停的分拣事件不消耗重试次数，其他事件仍沿用原有恢复策略。
+                ids = [r[0] for r in con.execute(
+                    "select id from events where status='running' and part like ?", (sort_mod.PART + "%",))]
+                inbox.release(con, ids)
             n = inbox.recover(con)
             for t in con.execute("select id, item_id from talks where status='running'").fetchall():
                 if not inbox.has_pending(con, inbox.part_of(t["item_id"])):   # 没有要接着处理的：停下等本人
@@ -433,13 +439,15 @@ class Manager:
         try:
             inbox.fire_timers(con)
             con.commit()
+            if engine.paused(self.cfg):
+                return started
             if self.dreamer is not None and not self.active and self.dreamer.due(con) and self._take_slot("dream"):
                 started.append("dream")   # 每夜整理记忆：没在办事的时候跑，占一个名额
                 if spawn:
                     threading.Thread(target=self._dream, daemon=True, name="me-dream").start()
             for part in inbox.ready_parts(con):
                 if part.startswith(sort_mod.PART):   # 新消息：分拣 run，和办理共用并发名额
-                    if self.sorter is not None and self._take_slot(part):
+                    if self.sorter is not None and not self.sorter.paused() and self._take_slot(part):
                         started.append(part)
                         if spawn:
                             threading.Thread(target=self._sort, args=(part,), daemon=True, name="me-sort").start()
@@ -621,9 +629,8 @@ class Manager:
 
     async def _session(self, tid, item_id):
         part, con, err = inbox.part_of(item_id), self.con(), ""
-        retried = False
         try:
-            while True:
+            while not engine.paused(self.cfg):
                 if get(con, tid)["status"] != "running":
                     inbox.drop_pending(con, part)
                     con.commit()
@@ -633,18 +640,29 @@ class Manager:
                 if not batch:
                     break
                 ids = [e["id"] for e in batch]
+                selected = engine.name(self.cfg)
                 try:
-                    err = await self._batch(con, tid, item_id, batch)
+                    with engine.for_turn(self.cfg, selected):
+                        err = await self._batch(con, tid, item_id, batch, selected)
+                except llm.LoginPaused:
+                    inbox.release(con, ids)
+                    con.commit()
+                    break
                 except Exception as e:  # noqa: BLE001
                     traceback.print_exc()
                     self.log(f"办理出错 {tid}：{type(e).__name__}: {e}")
-                    err = "出错了，说一句就能接着办"
-                if err == LOGIN and self.chrome.get(tid) and not retried:   # 短期登录其实不能用：换长期令牌重来
-                    browser.not_ready()
-                    retried, err = True, ""
-                    con.execute(f"update events set status='pending' where id in ({','.join('?' * len(ids))})", ids)
-                    con.commit()
-                    continue
+                    err = LOGIN if selected == "claude" and llm.is_auth(e) else "出错了，说一句就能接着办"
+                    if selected == "workbuddy":
+                        from .workbuddy import WorkBuddyError
+                        if llm.is_auth(e):
+                            err = engine.WB_LOGIN
+                        elif isinstance(e, WorkBuddyError):
+                            err = str(e)
+                if err == LOGIN:
+                    engine.pause(self.cfg, selected)
+                    if self.chrome.get(tid):
+                        browser.not_ready()
+                    err = engine.PAUSED
                 inbox.done(con, ids)
                 con.commit()
                 if err:
@@ -657,7 +675,7 @@ class Manager:
             con.close()
             self.wake()
 
-    async def _batch(self, con, tid, item_id, batch):
+    async def _batch(self, con, tid, item_id, batch, selected):
         """一批事件交给一次连接。返回报错（空 = 正常）。"""
         t, it = get(con, tid), store.get_item(con, item_id)
         answers = [e for e in batch if e["kind"] == "answer"]
@@ -674,7 +692,7 @@ class Manager:
                 self.active[tid] = (asyncio.get_running_loop(), client)
             err = ""
             if t["deferred"]:   # 先了结停着的那一步，绝不带新话恢复（实测：带新话会把那一步丢掉）
-                err = await self._drain(con, tid, client, resuming=True)
+                err = await self._drain(con, tid, client, selected, resuming=True)
                 if get(con, tid)["deferred"]:
                     return err
             elif answers:   # 停着的不是这一步（没走成延后）：告诉它本人的答复，让它重新调用
@@ -682,7 +700,7 @@ class Manager:
             if texts and not err and get(con, tid)["status"] == "running":
                 prompt = self._prompt(con, get(con, tid), it, texts, work)
                 await client.query(prompt)
-                err = await self._drain(con, tid, client)
+                err = await self._drain(con, tid, client, selected)
             return err
         finally:
             with self.lock:
@@ -696,12 +714,12 @@ class Manager:
     async def _connect(self, tid, opts):
         """启动会话；启动超时再试一次（偶尔机器忙），还不行才算出错。"""
         for n in range(2):
-            client = (self.client_cls or ClaudeSDKClient)(opts)
+            client = (self.client_cls or engine.client(self.cfg))(opts)
             try:
                 await client.connect()
                 return client
             except Exception as e:  # noqa: BLE001
-                if n or "initialize" not in str(e):
+                if n or "initialize" not in str(e) or llm.is_auth(e):
                     raise
                 self.log(f"办理 {tid}：启动超时，再试一次")
                 try:
@@ -709,7 +727,7 @@ class Manager:
                 except Exception:  # noqa: BLE001
                     pass
 
-    async def _drain(self, con, tid, client, resuming=False):
+    async def _drain(self, con, tid, client, selected, resuming=False):
         """收这一轮的输出直到结束。返回报错。
         resuming：在恢复停着的那一步。它一有结果就算了结了，清掉标记（中途断了不会再恢复一遍）；
         STALE 秒内一点输出都没有，说明那一步早就做过了（上一轮做到一半被掐断），清掉标记，接着带新话办。"""
@@ -732,6 +750,8 @@ class Manager:
                         con.commit()
                         return ""
                     early = False   # 后面有动静了：按正常节奏收
+                    if isinstance(m, (AssistantMessage, ResultMessage)) and selected == "claude":
+                        llm.check_auth(m)
                     self._event(con, tid, m)
                     if isinstance(m, AssistantMessage) and not m.parent_tool_use_id:
                         replied = True
@@ -761,7 +781,7 @@ class Manager:
         deferred = res.deferred_tool_use.id if res.stop_reason == "tool_deferred" and res.deferred_tool_use else ""
         con.execute("update talks set deferred=?, updated_at=? where id=?", (deferred, int(time.time()), tid))
         con.commit()
-        return _human(res) if res.is_error and not deferred else ""
+        return _human(res, selected) if res.is_error and not deferred else ""
 
     def _finish(self, con, tid, err):
         now = int(time.time())
@@ -780,19 +800,23 @@ class Manager:
     def _tools_changed(self, con, t):
         """工作台工具改过（参数、说明变了）就不接旧会话：旧会话里记着老的工具说明，模型会照老的办
         （12-21 实测：send 加了附件，接着旧会话办的一直说发不了图）。另起新会话，进度文件和资料照样带上。
-        正停着等本人同意的那一步要接着了结，这时不换。"""
+        同一引擎下保留等本人同意的会话。跨引擎时只按原授权记录和答复继续，不恢复旧会话。"""
         f = talk_dir(self.cfg, t["id"]) / "tools.ver"
         old = f.read_text().strip() if f.exists() else ""
-        if old == tools.VERSION:
+        eng = engine.name(self.cfg)
+        suffix = ":" + eng if eng in engine.LOCAL_AGENTS else ""
+        swapped = next((f":{n}" for n in engine.LOCAL_AGENTS if old.endswith(":" + n)), "") != suffix
+        ver = tools.VERSION + suffix   # 换了模型，旧会话接不上
+        if old == ver:
             return t
         f.parent.mkdir(parents=True, exist_ok=True)
-        if t["session"] and not t["deferred"]:
-            con.execute("update talks set session='' where id=?", (t["id"],))
-            add_event(con, t["id"], "note", text="工作台的工具更新了，这次另起新会话接着办")
+        if t["session"] and (swapped or not t["deferred"]):
+            con.execute("update talks set session='', deferred='' where id=?", (t["id"],))
+            add_event(con, t["id"], "note", text=("换了模型" if swapped else "工作台的工具更新了") + "，这次另起新会话接着办")
             con.commit()
             t = get(con, t["id"])
         if not t["session"]:
-            f.write_text(tools.VERSION)
+            f.write_text(ver)
         return t
 
     def _options(self, con, t, it):
@@ -817,7 +841,10 @@ class Manager:
         env = claude_home.env(cfg, llm.child_env(cfg), home)
         env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"   # 命令跑久了不许自动转后台：遗留的后台任务会在下一轮先结一轮，把那一轮掐掉
         short = {k: v for k, v in env.items() if k != TOKEN_ENV}
-        chrome = web_on and self.ready(short)
+        eng = engine.name(cfg)
+        chrome = web_on and eng == "claude" and self.ready(short)
+        if eng in engine.LOCAL_AGENTS:
+            spec["judge"] = engine.judge(cfg, it["title"] or "")
         self.chrome[tid] = chrome
         self.log(f"办理 {tid}：浏览器开关={'开' if web_on else '关'}，平时的 Chrome={'用' if chrome else '不用'}")
         w = cfg.extra.get("talk", {})
@@ -832,15 +859,15 @@ class Manager:
                 return _decision("deny", "闸门出错，按拒绝处理")
 
         opts = ClaudeAgentOptions(
-            cwd=str(work), system_prompt=system, model=w.get("model", "opus"),
-            tools=["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Skill",
+            cwd=str(work), system_prompt=llm.sysfile(system, work.parent), model=w.get("model", "opus"),
+            tools=["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", *(["Bash"] if BASH else []), "WebFetch", "WebSearch", "Skill",
                    "Task", "ToolSearch"],
             mcp_servers=servers, strict_mcp_config=True, setting_sources=[],
             settings=json.dumps(claude_home.settings(cfg)), permission_mode="auto", sandbox=claude_home.sandbox(cfg),
             max_budget_usd=float(w.get("max_budget_usd", 5)), plugins=[{"type": "local", "path": str(skill_plugin(gate))}],
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook], timeout=self.ask_wait + 120)]}, resume=t["session"] or None,
             env=short if chrome else env, extra_args={"chrome" if chrome else "no-chrome": None, "permission-prompts": "none"},
-            cli_path=shutil.which("claude"), stderr=lambda s: None)
+            cli_path=llm.exe(), stderr=lambda s: None)
         return opts, work
 
     def _prompt(self, con, t, it, events, work):
@@ -894,6 +921,12 @@ class Manager:
         how, why_ = self._decide(spec, tool, args)
         if how in ("allow", "defer"):   # 先前挂着同意框的同一步，现在规则直接放行了：框关掉，别一直显示等你同意
             self._close_stale(spec["talk_id"], tool, args)
+        if how == "defer" and spec.get("judge"):   # Codex 没有自动模式：另问一次模型，拿不准的要本人点
+            ok, why_ = spec["judge"]({**spec, "tab_host": self._tab_host(spec, tool, args)}, tool, args)
+            how = "allow" if ok else "ask"
+            site = perms.host(str(args.get("url") or "")) if tool in (perms.PW + "browser_navigate", perms.PW + "browser_tabs") else ""
+            if ok and site:   # 记下专用窗口现在在哪个网站，后面的操作按网站认
+                self._set_tab(spec["talk_id"], site)
         if how == "ask" and inp.get("agent_id"):   # 子任务里延后不了
             return _decision("deny", f"这一步要{self.cfg.me}同意，回到主线里再调用")
         if how == "ask":
@@ -926,6 +959,14 @@ class Manager:
         if old:   # 升级前开的会话，历史里还写着旧的工作台命令
             return "deny", f"工作台命令已经换成工具了，改用 {tools.PREFIX}{OLD_TOOL[old.group(1)]}，参数照工具说明填"
         return perms.decide(spec, tool, args, self._tab_host(spec, tool, args))
+
+    def _set_tab(self, tid, site):
+        con = self.con()
+        try:
+            store.meta_set(con, f"talk-tab:{tid}:w", site)
+            con.commit()
+        finally:
+            con.close()
 
     def _tab_host(self, spec, tool, args):
         tab_id = "w" if tool.startswith(perms.PW) else args.get("tabId")
@@ -1087,16 +1128,18 @@ def _decision(how, why=""):
 
 USED_RE = re.compile(r"^[\s*_>-]*用到的记忆[*_]*[：:](.*)$", re.M)
 LOGIN = "Claude 没登录上，在终端里运行 claude 重新登录"
+CODEX_LOGIN = "Codex 没登录上，在终端里运行 codex login"
 
 
-def _human(res):
+def _human(res, eng="claude"):
     sub, text = str(res.subtype or ""), str(res.result or "")
     if sub == "error_max_budget_usd":
         return "这一轮花费到上限了，说一句就能接着办"
-    if re.search(r"login|authenticat|\b401\b|oauth", text, re.I):
-        return LOGIN
+    if llm.is_auth(text) or re.search(r"please login|invalid (x-)?api[ -]key", text, re.I):
+        return {"codex": CODEX_LOGIN, "workbuddy": engine.WB_LOGIN, "api": "模型密钥不能用了，在「设置 → 模型」里换一个"}.get(eng, LOGIN)
     if re.search(r"limit", text, re.I):
-        return "Claude 用量到上限了，过会儿再来"
+        label = {"codex": "Codex", "workbuddy": "WorkBuddy"}.get(eng, "Claude")
+        return f"{label} 用量到上限了，过会儿再来"
     return "出错了，说一句就能接着办"
 
 

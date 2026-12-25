@@ -13,11 +13,11 @@ import subprocess
 import time
 import traceback
 
-from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, HookMatcher, ResultMessage,
+from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher, ResultMessage,
                               TextBlock, create_sdk_mcp_server, tool)
 
 from . import cards as cards_mod
-from . import claude_home, llm, proposals, store
+from . import claude_home, engine, llm, proposals, store
 from . import progress as progress_mod
 from . import memory as memory_mod
 from .mask import mask
@@ -308,7 +308,7 @@ class Dreamer:
         return store.connect(self.cfg.db_path)
 
     def due(self, con, now=None):
-        if self.busy:
+        if self.busy or engine.paused(self.cfg):
             return False
         now = int(now or time.time())
         lt = time.localtime(now)
@@ -319,6 +319,9 @@ class Dreamer:
 
     def run(self, now=None):
         """跑一次。返回整理后的版本号（没东西可整理、或出错返回 None）。"""
+        if engine.paused(self.cfg):
+            return None
+        selected = engine.name(self.cfg)
         self.busy = True
         con = self.con()
         try:
@@ -336,7 +339,8 @@ class Dreamer:
             con.commit()
             rev = None
             if has:
-                said = asyncio.run(self._once(work, prompt))
+                with engine.for_turn(self.cfg, selected):
+                    said = asyncio.run(self._once(work, prompt))
                 rev = snapshot(self.cfg, f"{DREAM_PREFIX} {day}")
                 self.log(f"整理记忆：{'改了 ' + str(len(versions(self.cfg, 1)[0]['files'])) + ' 处' if rev else '没改'}。{said[:200]}")
             else:
@@ -346,6 +350,8 @@ class Dreamer:
             con.commit()
             return rev
         except Exception as e:  # noqa: BLE001
+            if llm.is_auth(e):
+                engine.pause(self.cfg, selected)
             traceback.print_exc()
             self.log(f"整理记忆出错：{type(e).__name__}: {e}")
             return None
@@ -376,14 +382,14 @@ class Dreamer:
             return _decision("deny", "整理记忆时用不上这个工具")
         w = cfg.extra.get("dream", {})
         return ClaudeAgentOptions(
-            cwd=root, system_prompt=system, model=w.get("model", DEFAULT_MODEL),
+            cwd=root, system_prompt=llm.sysfile(system, self.cfg.data_dir / "tmp" / "dream"), model=w.get("model", DEFAULT_MODEL),
             tools=["Read", "Glob", "Grep", "Write", "Edit", "ToolSearch"], mcp_servers={SERVER: server},
             strict_mcp_config=True, setting_sources=[], settings=json.dumps({**claude_home.settings(cfg, memory=False), "autoMemoryEnabled": False}),
             permission_mode="default", max_budget_usd=float(w.get("max_budget_usd", 2)),
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[gate], timeout=60)]},
             env=claude_home.env(cfg, llm.child_env(cfg), claude_home.own_dir(cfg)),
             extra_args={"no-chrome": None, "permission-prompts": "none"},
-            cli_path=shutil.which("claude"), stderr=lambda s: None)
+            cli_path=llm.exe(), stderr=lambda s: None)
 
     async def _once(self, work, prompt):
         made, said = [], []
@@ -402,12 +408,14 @@ class Dreamer:
         ts = [tool(n, d, s)(wrap(f)) for n, (f, d, s) in handlers(self.cfg, db, made).items()]
         server = create_sdk_mcp_server(name=SERVER, version="1.0", tools=ts)
         self.tools = {PREFIX + t.name: t.handler for t in ts}
-        client = (self.client_cls or ClaudeSDKClient)(self.options(work, server))
+        client = (self.client_cls or engine.client(self.cfg))(self.options(work, server))
         await client.connect()
         try:
             await client.query(prompt)
             async with asyncio.timeout(TIMEOUT):
                 async for m in client.receive_response():
+                    if isinstance(m, (AssistantMessage, ResultMessage)):
+                        llm.check_auth(m)
                     if isinstance(m, AssistantMessage) and not m.parent_tool_use_id:
                         said += [b.text.strip() for b in m.content if isinstance(b, TextBlock) and b.text.strip()]
                     elif isinstance(m, ResultMessage) and m.is_error:

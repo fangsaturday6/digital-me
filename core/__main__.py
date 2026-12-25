@@ -2,14 +2,13 @@
 python -m core --user <新用户> init --me 姓名 [--at @姓名 ...] [--creds 路径 ...]
 python -m core --user <名字> observe [--days 30] [--retry] | bootstrap | publish-card <技能名> [--yes --hash <sha>] [--replace]"""
 import argparse
-import functools
 import json
 import sys
 import os
 import time
 
 from . import cards as cards_mod
-from . import config, connectors, feedback, llm, onboard, pipeline, proposals, report, store, team, web
+from . import config, connectors, engine, feedback, llm, onboard, pipeline, proposals, report, store, team, web
 from . import memory as memory_mod
 from . import claude_home, dream, outbox, perms
 from . import sort as sort_mod
@@ -33,7 +32,7 @@ def main(argv=None):
     ap.add_argument("--replace", action="store_true", help="publish-card：覆盖团队里的同名技能")
     ap.add_argument("--hash", help="publish-card：预览时给出的 hash，内容变了就不发布")
     a = ap.parse_args(argv)
-    llm.load_token()   # 后面起的 claude 子进程（拟稿、办理）显式带上这个令牌
+    llm.isolate_token()   # 不把启动环境的 Claude 令牌传给其他进程
     if not 1 <= a.days <= 90:
         ap.error("--days 只能是 1 到 90")
     if a.cmd == "init":   # 新用户的目录还不存在，不能先 config.load
@@ -48,8 +47,9 @@ def main(argv=None):
     except FileNotFoundError:
         ap.error(f"没有这个用户：{a.user}（先用 init 开通）")
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    engine.prepare(cfg)
     conns = connectors.build(cfg)
-    ask = functools.partial(llm.run_claude, cwd=cfg.data_dir)
+    ask = engine.ask(cfg)   # 每次现看用哪个模型
 
     def log(s):
         print(time.strftime("%H:%M:%S"), s, flush=True)
@@ -72,7 +72,8 @@ def main(argv=None):
             log(f"记忆目录留版本没开起来：{e}")
         try:   # 每人的 Claude 目录：权限规则（第一次建时搬旧授权和技能放权）、指令 CLAUDE.md
             perms.load(cfg)
-            claude_home.sync(cfg)
+            if engine.name(cfg) not in engine.LOCAL_AGENTS and not engine.paused(cfg):
+                claude_home.sync(cfg)
         except Exception as e:  # noqa: BLE001
             log(f"Claude 目录没建好：{e}")
         app.talks.recover()

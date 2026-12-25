@@ -13,15 +13,16 @@ import shutil
 import time
 import traceback
 
-from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, HookMatcher, ResultMessage,
+from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher, ResultMessage,
                               TextBlock, create_sdk_mcp_server, tool)
 
-from . import autoreply, claude_home, inbox, llm, notify, people, perms, rules, settings, sortdb, store
+from . import autoreply, claude_home, engine, inbox, llm, notify, people, perms, rules, settings, sortdb, store
 from . import cards as cards_mod
 from . import memory as memory_mod
 from .mask import mask
 
 PART = "new:"
+AUTH_WAIT = 300   # 非 Claude 登录模式沿用原有的等待时间
 CONTEXT = 30          # 给它看这段对话最近多少条（新来的全给）
 OPEN_SHOW = 80        # 开着的事最多列多少
 CLOSED_DAYS = 7
@@ -528,6 +529,10 @@ class Sorter:
         self.cfg, self.conns, self.log = cfg, conns, log
         self.client_cls, self.notify, self.wake = client_cls, notify_fn, wake
         self.handlers = {}   # 测试用：{会话: {工具全名: 处理函数}}
+        self.paused_until = 0   # 登录失效时暂停分拣到这个时间
+
+    def paused(self, now=None):
+        return engine.paused(self.cfg) or (now or time.time()) < self.paused_until
 
     def con(self):
         return store.connect(self.cfg.db_path)
@@ -536,14 +541,16 @@ class Sorter:
         """跑完这个分区现在的全部事件。出错退回重试，满 3 次算失败。"""
         con = self.con()
         try:
-            while True:
+            while not self.paused():
                 batch = inbox.take(con, part)
                 con.commit()
                 if not batch:
                     return
                 ids = [e["id"] for e in batch]
+                selected = engine.name(self.cfg)
                 try:
-                    x = asyncio.run(self._once(con, part, batch))
+                    with engine.for_turn(self.cfg, selected):
+                        x = asyncio.run(self._once(con, part, batch))
                     inbox.done(con, ids)
                     store.meta_set(con, "triage_error", "")
                     con.commit()
@@ -552,8 +559,17 @@ class Sorter:
                 except Exception as e:  # noqa: BLE001
                     traceback.print_exc()
                     con.rollback()
-                    inbox.retry(con, ids)
-                    store.meta_set(con, "triage_error", "分拣出错，稍后重试")
+                    if llm.is_auth(e):
+                        inbox.release(con, ids)
+                        if selected == "claude":
+                            engine.pause(self.cfg, selected)
+                            store.meta_set(con, "triage_error", engine.PAUSED)
+                        else:
+                            self.paused_until = time.time() + AUTH_WAIT
+                            store.meta_set(con, "triage_error", f"分拣暂停：{engine.auth_hint(self.cfg)}，登录好了会自动补上")
+                    else:
+                        inbox.retry(con, ids)
+                        store.meta_set(con, "triage_error", "分拣出错，稍后重试")
                     con.commit()
                     self.log(f"分拣出错 {part}：{type(e).__name__}: {e}")
                     return
@@ -626,7 +642,7 @@ class Sorter:
             return _decision("deny", "分拣时只能用工作台的工具和看资料")
         w = cfg.extra.get("sort", {})
         return ClaudeAgentOptions(
-            cwd=root, system_prompt=system, model=w.get("model", DEFAULT_MODEL),
+            cwd=root, system_prompt=llm.sysfile(system, self.cfg.data_dir / "tmp" / "sort"), model=w.get("model", DEFAULT_MODEL),
             tools=["Read", "Glob", "Grep", "ToolSearch"], mcp_servers={SERVER: server}, strict_mcp_config=True,
             setting_sources=[], settings=json.dumps({**claude_home.settings(cfg, memory=False), "autoMemoryEnabled": False}),
             permission_mode="default",
@@ -634,7 +650,7 @@ class Sorter:
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[gate], timeout=60)]},
             env=claude_home.env(cfg, llm.child_env(cfg), claude_home.own_dir(cfg)),   # 不恢复会话、不用 Chrome：放自己的目录
             extra_args={"no-chrome": None, "permission-prompts": "none"},
-            cli_path=shutil.which("claude"), stderr=lambda s: None)
+            cli_path=llm.exe(), stderr=lambda s: None)
 
     async def _once(self, con, part, batch):
         now = int(time.time())
@@ -663,12 +679,14 @@ class Sorter:
         ts = [tool(n, d, s)(wrap(f)) for n, (f, d, s) in hs.items()]
         server = create_sdk_mcp_server(name=SERVER, version="1.0", tools=ts)
         self.handlers[x.conv] = {PREFIX + t.name: t.handler for t in ts}
-        client = (self.client_cls or ClaudeSDKClient)(self.options(x, work, server))
+        client = (self.client_cls or engine.client(self.cfg))(self.options(x, work, server))
         await client.connect()
         try:
             await client.query(prompt)
             async with asyncio.timeout(TIMEOUT):
                 async for m in client.receive_response():
+                    if isinstance(m, (AssistantMessage, ResultMessage)):
+                        llm.check_auth(m)
                     if isinstance(m, AssistantMessage) and not m.parent_tool_use_id:
                         for b in m.content:
                             if isinstance(b, TextBlock) and b.text.strip():
