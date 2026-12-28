@@ -90,9 +90,11 @@ def test_expanding_cached_message_shows_safe_text_pictures_and_download(browser_
     page.click("#outlook-edit")
     preview = page.locator("#outlook-preview")
     preview.wait_for()
+    assert page.get_by_text("其他分类未同步").is_visible()
+    page.click("#outlook-stats summary")
     stats = page.inner_text("#outlook-stats")
-    assert all(word in stats for word in ("收件箱 6", "已发送 3", "全文 4", "其他分类未同步"))
-    assert "仅摘要" in preview.inner_text()
+    assert all(word in stats for word in ("收件箱 6", "已发送 3", "全文 4"))
+    assert "查看摘要" in preview.inner_text()
     assert not preview.locator("img").count()
     preview.get_by_text("查看原文", exact=True).click()
     preview.get_by_text("末尾", exact=False).wait_for()
@@ -102,7 +104,7 @@ def test_expanding_cached_message_shows_safe_text_pictures_and_download(browser_
     assert preview.get_by_role("link", name="下载 合同.pdf").get_attribute("href") == files.URL + "1"
     assert not preview.locator('a[href^="javascript:"]').count()
     assert page.locator("#settings-body").evaluate("el => el.scrollWidth <= el.clientWidth")
-    assert "未读" in preview.inner_text() and not posts
+    assert preview.get_by_role("img", name="未读").count() == 1 and not posts
     page.locator("#outlook-enabled").uncheck()
     page.locator("#outlook-now").get_by_text("已暂停", exact=False).wait_for()
     assert not preview.locator("img").count() and not preview.get_by_text("查看原文").count()

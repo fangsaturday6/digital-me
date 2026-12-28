@@ -63,14 +63,36 @@ button{font:inherit;cursor:pointer}
 .set-more{padding:16px 0 20px;border-bottom:1px solid var(--line)}.set-acts{display:flex;justify-content:flex-end;gap:8px}
 #dlg-settings h3{margin:28px 0 4px;font-size:13px;font-weight:600;color:var(--faint)}#dlg-settings .ask{margin-bottom:12px}
 #set-nav-close{display:none}
-#outlook-more .meta{line-height:1.75;overflow-wrap:anywhere}
+@media (max-width:480px){
+  #outlook-form>.set-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:3px 12px}
+  #outlook-form>.set-row>.grow{display:contents}
+  #outlook-now{grid-row:2;grid-column:1/-1;overflow-wrap:anywhere}
+}
+#outlook-more .meta{line-height:1.6;overflow-wrap:anywhere}
 #outlook-more a{color:var(--accent)}
 #outlook-more ol{margin:8px 0 0;padding-left:22px}
-#outlook-preview{list-style:none;padding:0;margin:0}
-#outlook-preview li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
-#outlook-preview li>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#outlook-more,#outlook-chrome{gap:10px}
+#outlook-more{padding:12px 0}
+#outlook-more .set-acts{align-items:center;flex-wrap:wrap}
+#outlook-stats{flex:1;min-width:140px}
+#outlook-stats summary{font-size:13px;font-variant-numeric:tabular-nums}
+#outlook-warning{color:var(--warn)}
+#outlook-preview{list-style:none;padding:0;margin:0;border-bottom:1px solid var(--line)}
+#outlook-preview li{border-top:1px solid var(--line);font-size:14px}
+#outlook-preview .mail-row{display:flex;align-items:center;gap:12px;padding:11px 0;color:var(--text)}
+#outlook-preview summary::-webkit-details-marker{display:none}
+#outlook-preview summary:hover .mail-title{color:var(--accent)}
+#outlook-preview .mail-title,#outlook-preview .mail-sender{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#outlook-preview .mail-meta{display:flex;gap:8px;align-items:center}
+#outlook-preview time,#outlook-preview .mail-action,#outlook-preview li>.meta{flex:none;font-size:13px}
+#outlook-preview .mail-action{color:var(--accent)}
 #outlook-preview .unread{font-weight:600}
-#outlook-preview summary{margin-top:5px;color:var(--accent)}
+#outlook-preview .mail-dot{display:inline-block;border-radius:50%;width:7px;height:7px;margin:0 7px 2px 0;background:var(--accent)}
+#outlook-preview details[open]{padding-bottom:10px}
+#outlook-footer{justify-content:space-between}
+#outlook-disconnect{color:var(--bad);padding:0 6px;margin-left:-6px}
+#outlook-open{font-size:13px;text-decoration:none}
+#outlook-open:hover{text-decoration:underline}
 #outlook-preview pre{overflow-wrap:anywhere;max-height:45vh;overflow:auto;line-height:1.6}
 #outlook-preview .mail-file{display:block;width:fit-content}
 input.switch{appearance:none;-webkit-appearance:none;flex:none;width:42px;height:24px;padding:0;margin:0;border:0;border-radius:999px;background:var(--faint);position:relative;cursor:pointer;transition:background .15s}input.switch::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
@@ -593,14 +615,19 @@ details pre{white-space:pre-wrap;background:var(--soft);border-radius:10px;paddi
       <div id="outlook-error" class="ask bad" role="alert" hidden></div>
       <div id="outlook-more" class="set-form set-more" hidden>
         <div id="outlook-chrome" class="set-form">
-          <div class="meta">请在这台电脑的 Chrome 中保持 <a href="https://outlook.live.com/mail/" target="_blank" rel="noopener noreferrer">Outlook 网页</a>打开并登录。Chrome 的调试权限覆盖整个浏览器会话，包括其他网站的数据。me 仅操作 Outlook 邮件页。</div>
-          <div class="meta">me 通过 Outlook 网页自带的下载功能读取可见会话的最新邮件全文、附件和内嵌图片，供当前 AI 整理待办和拟稿。无法下载时仅保留摘要。不会标为已读，也不会自动加载外链图片。发送需在 Outlook 网页确认。</div>
-          <div id="outlook-stats" class="meta" role="status" hidden></div>
-          <ul id="outlook-preview" aria-label="最近同步的 Outlook 邮件" hidden></ul>
-          <div class="set-acts">
+          <div id="outlook-connect-info" class="meta">
+            在 Chrome 登录并保持 <a href="https://outlook.live.com/mail/" target="_blank" rel="noopener noreferrer">Outlook</a> 打开。
+            调试权限覆盖整个浏览器会话，包括其他网站的数据。me 只操作 Outlook，邮件和附件会交给当前 AI 处理。
+          </div>
+          <div class="set-acts" id="outlook-controls">
+            <div id="outlook-stats" class="meta" hidden>
+              <details id="outlook-counts"><summary id="outlook-time" aria-live="polite"></summary><div id="outlook-numbers"></div></details>
+            </div>
             <button id="outlook-browser" class="btn primary" type="button">连接当前 Chrome</button>
             <button id="outlook-sync" class="btn primary" type="button" hidden>立即同步</button>
           </div>
+          <div id="outlook-warning" class="meta" role="status" hidden></div>
+          <ul id="outlook-preview" aria-label="最近同步的 Outlook 邮件" hidden></ul>
         </div>
         <details id="outlook-graph"><summary>使用微软 API 连接</summary>
           <div class="stack-gap">
@@ -620,8 +647,11 @@ details pre{white-space:pre-wrap;background:var(--soft);border-radius:10px;paddi
             <div class="set-acts"><button id="outlook-login" class="btn primary" type="submit">登录微软账号</button></div>
           </div>
         </details>
-        <div id="outlook-note" class="meta" hidden>更换连接方式前请先断开。断开后保留已同步的邮件和待办。</div>
-        <div class="set-acts"><button id="outlook-disconnect" class="btn left" type="button" hidden>断开连接</button></div>
+        <div id="outlook-footer" class="set-acts" hidden>
+          <button id="outlook-disconnect" class="btn ghost" type="button" aria-describedby="outlook-note" hidden>断开连接</button>
+          <span id="outlook-note" class="meta" hidden>断开后保留邮件和待办</span>
+          <a id="outlook-open" href="https://outlook.live.com/mail/" target="_blank" rel="noopener noreferrer">打开 Outlook ↗</a>
+        </div>
       </div>
     </form>
   </section>
@@ -2023,12 +2053,13 @@ function bindSetup() {
   };
   twice('site-delete', async () => { const r = await post(`/api/sites/${E.site}/delete`, {}); if (!r.ok) return showErr('site-error', r); E.site = null; await reloadState(); settingsBack(); });
 }
-function twice(id, fn, label = '删除') {   // 第一下变成「确定…」，3 秒不点就变回来
+function twice(id, fn, label = '删除', note) {   // 第一下变成「确定…」，3 秒不点就变回来
   const b = $(id);
-  function reset() { clearTimeout(b.deleteTimer); b.deleteTimer = 0; b.textContent = label; }
+  function reset() { clearTimeout(b.deleteTimer); b.deleteTimer = 0; b.textContent = label; if (note) note.hidden = true; }
   reset();
   b.onclick = () => {
     if (b.deleteTimer) { reset(); return fn(); }
+    if (note) note.hidden = false;
     b.textContent = '确定' + label; b.deleteTimer = setTimeout(reset, 3000);
   };
 }
@@ -2052,7 +2083,7 @@ function bindPeople() {
   $('outlook-browser').onclick = () => changeOutlook('browser', {});
   $('outlook-sync').onclick = () => changeOutlook('sync', {});
   $('outlook-enabled').onchange = e => changeOutlook('enable', {enabled: e.target.checked});
-  twice('outlook-disconnect', () => changeOutlook('disconnect', {}), '断开连接');
+  twice('outlook-disconnect', () => changeOutlook('disconnect', {}), '断开连接', $('outlook-note'));
   $('dlg-settings').addEventListener('close', () => clearTimeout(O.timer));
   $('human-new').onclick = () => swap('dlg-human-new', () => showErr('human-error', null));
   $('human-form').onsubmit = async e => {
@@ -2081,12 +2112,21 @@ function bindPeople() {
 /* Outlook 与原邮箱分开操作。授权页只交给系统浏览器，工作台轮询登录结果。 */
 const O = {timer: 0, seq: 0, busy: false, pending: false};
 const OUTLOOK = '/api/settings/outlook';
-function outlookDetail(m) {
+function outlookDetail(m, heading) {
   const details = document.createElement('details'), label = document.createElement('summary'), body = document.createElement('div');
-  label.textContent = m.full ? '查看原文' : '查看摘要';
+  const action = document.createElement('span');
+  action.className = 'mail-action';
+  action.textContent = m.full ? '查看原文' : '查看摘要';
+  label.className = 'mail-row';
+  label.append(heading, action);
   details.append(label, body);
   details.ontoggle = async () => {
-    if (!details.open) { body.replaceChildren(); return; }
+    if (!details.open) {
+      action.textContent = m.full ? '查看原文' : '查看摘要';
+      body.replaceChildren();
+      return;
+    }
+    action.textContent = '收起';
     body.textContent = '正在读取…';
     const data = await api(OUTLOOK + '/message/' + m.key).catch(() => null);
     if (!details.isConnected || !details.open) return;
@@ -2102,19 +2142,54 @@ function outlookDetail(m) {
   };
   return details;
 }
+function outlookTime(at) {
+  const d = new Date(at * 1000), today = new Date();
+  const time = d.toLocaleTimeString('zh-CN', {hour12:false, hour:'2-digit', minute:'2-digit'});
+  if (d.toDateString() === today.toDateString()) return time;
+  const year = d.getFullYear() === today.getFullYear() ? '' : d.getFullYear() + '/';
+  return year + (d.getMonth()+1) + '/' + d.getDate() + ' ' + time;
+}
+function outlookHeading(m) {
+  const heading = document.createElement('span'), subject = document.createElement('span');
+  heading.className = 'grow';
+  subject.className = 'mail-title';
+  if (m.unread) {
+    const dot = document.createElement('span');
+    dot.className = 'mail-dot';
+    dot.setAttribute('role', 'img');
+    dot.setAttribute('aria-label', '未读');
+    subject.classList.add('unread');
+    subject.append(dot);
+  }
+  subject.title = m.subject || '（无主题）';
+  subject.append(subject.title);
+  const meta = document.createElement('span'), sender = document.createElement('span');
+  meta.className = 'meta mail-meta';
+  sender.className = 'mail-sender';
+  sender.textContent = sender.title = m.sender || '';
+  meta.append(sender);
+  if (m.at) {
+    const time = document.createElement('time');
+    time.textContent = outlookTime(m.at);
+    meta.append(time);
+  }
+  heading.append(subject, meta);
+  return heading;
+}
 function outlookPreview(rows) {
   const list = $('outlook-preview');
   list.replaceChildren();
   for (const m of (Array.isArray(rows) ? rows : []).slice(0, 3)) {
     if (!m || typeof m !== 'object') continue;
-    const row = document.createElement('li'), meta = document.createElement('div'), subject = document.createElement('div');
-    const at = m.at ? new Date(m.at * 1000).toLocaleString('zh-CN', {hour12:false, month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '';
-    meta.className = 'meta';
-    meta.textContent = [m.unread ? '未读' : '', at, m.sender, m.full ? '全文' : '仅摘要'].filter(Boolean).join(' · ');
-    subject.textContent = m.subject || '（无主题）';
-    if (m.unread) subject.className = 'unread';
-    row.append(meta, subject);
-    if (typeof m.key === 'string' && /^[0-9a-f]{40}$/.test(m.key)) row.append(outlookDetail(m));
+    const row = document.createElement('li'), heading = outlookHeading(m);
+    if (typeof m.key === 'string' && /^[0-9a-f]{40}$/.test(m.key)) row.append(outlookDetail(m, heading));
+    else {
+      const pending = document.createElement('span');
+      pending.className = 'meta';
+      pending.textContent = '待补全';
+      row.className = 'mail-row';
+      row.append(heading, pending);
+    }
     list.append(row);
   }
   list.hidden = !list.childElementCount;
@@ -2122,21 +2197,23 @@ function outlookPreview(rows) {
 function renderChrome(s, browser, result) {
   const ready = browser && s.browser_ready && !s.error;
   const paused = browser && !s.enabled;
+  $('outlook-open').hidden = !browser || (!ready && !paused);
   $('outlook-chrome').hidden = s.pending || (s.connected && !browser);
-  $('outlook-browser').hidden = ready || paused;
+  $('outlook-connect-info').hidden = $('outlook-browser').hidden = ready || paused;
   $('outlook-browser').textContent = browser ? '重新连接 Chrome' : '连接当前 Chrome';
   $('outlook-sync').hidden = !ready || paused;
   const stats = $('outlook-stats');
   stats.hidden = !browser || !s.last_sync;
+  $('outlook-controls').hidden = paused && stats.hidden;
+  $('outlook-warning').hidden = !browser || paused || !s.warning;
+  $('outlook-warning').textContent = s.warning || '';
   outlookPreview(stats.hidden || paused ? [] : s.preview);
-  if (!stats.hidden) {
-    const at = new Date(s.last_sync * 1000).toLocaleString('zh-CN', {hour12: false});
-    const counts = result || s;
-    const added = Number.isInteger(counts.added) ? ' · 新增 ' + counts.added : '';
-    const full = counts.full ?? s.full;
-    stats.textContent = '上次同步 ' + at + ' · 收件箱 ' + counts.received + ' · 已发送 ' + counts.sent + added
-      + (Number.isInteger(full) ? ' · 全文 ' + full : '') + (s.warning ? ' · ' + s.warning : '');
-  }
+  if (stats.hidden) { $('outlook-counts').open = false; return; }
+  const counts = result || s, full = counts.full ?? s.full;
+  const when = result && !s.warning ? '已同步 ' : '上次同步 ';
+  $('outlook-time').textContent = when + outlookTime(s.last_sync) + (counts.added > 0 ? ' · 新增 ' + counts.added : '');
+  $('outlook-numbers').textContent = '收件箱 ' + counts.received + ' · 已发送 ' + counts.sent
+    + (counts.added === 0 ? ' · 新增 0' : '') + (Number.isInteger(full) ? ' · 全文 ' + full : '');
 }
 function renderOutlook(s, result) {
   const browser = s.connected && s.mode === 'browser';
@@ -2152,7 +2229,7 @@ function renderOutlook(s, result) {
   $('outlook-enabled').hidden = !s.connected;
   $('outlook-enabled').checked = !!s.enabled && !!s.connected;
   $('outlook-edit').dataset.t = s.connected ? '管理' : s.pending ? '查看' : '添加';
-  $('outlook-disconnect').hidden = $('outlook-note').hidden = !s.connected;
+  $('outlook-disconnect').hidden = $('outlook-footer').hidden = !s.connected;
   $('outlook-wait').hidden = !s.pending;
   $('outlook-login').textContent = s.pending ? '重新发起登录' : s.connected ? '重新授权' : '登录微软账号';
   if (!s.pending) {

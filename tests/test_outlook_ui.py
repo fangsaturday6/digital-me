@@ -147,16 +147,20 @@ def test_browser_default_sync_pause_disconnect(browser_page):
     page.click("#outlook-edit")
     assert not page.locator("#outlook-client").is_visible()
     assert not page.locator("#outlook-login").is_visible()
+    assert "调试权限" in page.inner_text("#outlook-connect-info")
     page.get_by_role("button", name="连接当前 Chrome").click()
     page.locator("#outlook-now").get_by_text("me@outlook.com", exact=False).wait_for()
     assert posts == [(BASE + "/browser", {})]
     assert page.locator("#outlook-enabled").is_checked()
     assert not page.locator("#outlook-graph").is_visible()
+    assert not page.locator("#outlook-connect-info").is_visible()
+    page.click("#outlook-stats summary")
     assert "收件箱 4" in page.inner_text("#outlook-stats") and "已发送 2" in page.inner_text("#outlook-stats")
     assert "新增 3" in page.inner_text("#outlook-stats")
     assert page.locator("#settings-body").evaluate("el => el.scrollWidth <= el.clientWidth")
     page.get_by_role("button", name="立即同步").click()
     page.get_by_text("新增 0", exact=False).wait_for()
+    assert "已同步" in page.inner_text("#outlook-time")
     assert posts[-1] == (BASE + "/sync", {})
     page.locator("#outlook-enabled").uncheck()
     page.locator("#outlook-now").get_by_text("已暂停", exact=False).wait_for()
@@ -179,6 +183,7 @@ def test_browser_reconnect_after_failed_sync(browser_page):
     page.click("#outlook-edit")
     page.click("#outlook-sync")
     page.get_by_text("请重新打开 Outlook 网页").wait_for()
+    assert page.locator("#outlook-connect-info").is_visible()
     assert "需要重连" in page.inner_text("#outlook-now")
     assert not page.locator("#outlook-sync").is_visible()
     assert not page.locator("#outlook-graph").is_visible()
@@ -199,8 +204,35 @@ def test_browser_preview_is_text_limited_to_three(browser_page):
     page.click("#outlook-edit")
     preview = page.locator("#outlook-preview")
     preview.wait_for()
+    assert preview.get_by_text("待补全", exact=True).count() == 3
     assert preview.locator("li").count() == 3 and preview.locator("img").count() == 0
     assert "邮件0" in preview.inner_text() and "主题0<img src=x>" in preview.inner_text()
-    assert "未读" in preview.inner_text() and "邮件3" not in preview.inner_text()
+    assert preview.get_by_role("img", name="未读").count() == 1 and "邮件3" not in preview.inner_text()
     assert page.locator("#settings-body").evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert not posts
+
+
+@pytest.mark.parametrize("width, scheme", [(320, "light"), (375, "dark"), (1200, "light")])
+def test_browser_compact_settings(browser_page, width, scheme):
+    page, posts = browser_page, []
+    page.set_viewport_size({"width": width, "height": 800})
+    page.emulate_media(color_scheme=scheme)
+    status = {"connected": True, "mode": "browser", "browser_ready": True, "enabled": True,
+              "address": "personal.inbox@outlook.com", "last_sync": 1798142400, "added": 0,
+              "received": 9, "sent": 0, "full": 1,
+              "preview": [{"key": "a"*40, "full": True, "unread": True, "sender": "mail@example.org",
+                           "subject": "订单确认" * 20, "at": 1798142399}]}
+    mock_settings(page, status, posts)
+    page.click("#outlook-edit")
+    visible = page.inner_text("#outlook-more")
+    assert all(x not in visible for x in ("调试权限", "下载功能", "断开后", "新增 0", "已发送 0", "全文 1"))
+    assert all(x in visible for x in ("同步", "订单确认", "查看原文", "断开连接"))
+    assert page.locator("#outlook-form").bounding_box()["height"] < 300
+    assert page.locator("#outlook-now").bounding_box()["height"] < 30
+    assert page.locator("#settings-body").evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.click("#outlook-stats summary")
+    assert "收件箱 9" in page.inner_text("#outlook-stats")
+    assert "新增 0" in page.inner_text("#outlook-stats")
+    page.click("#outlook-disconnect")
+    assert page.locator("#outlook-note").is_visible()
     assert not posts
